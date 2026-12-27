@@ -1,0 +1,84 @@
+# LlamaDrome
+
+LlamaDrome is a classic WinAmp-style desktop music player for [Navidrome](https://www.navidrome.org/). It is a native Electron app with four separate windows: Player, Equalizer, Playlist, and Library.
+
+## Features
+
+- Streams music and cover art from your Navidrome server through a local-only bridge.
+- Library window with albums, artists, tracks, genres, search, favorites, and detail views.
+- 10-band graphic equalizer with presets, preamp, and enable toggle.
+- Playlist window with queue controls and track playback. Repeat modes and shuffle are on the Player.
+- Four independent windows that remember their size and position.
+- Saved login using a salted Subsonic token. The password is never stored, and the token uses the operating system's secure storage when available.
+- Classic WinAmp keyboard shortcuts that work from every window.
+
+## Requirements
+
+- Linux (x64), the packaged target of this project.
+- [Bun](https://bun.sh/) for installing packages and running the scripts.
+- A reachable Navidrome server with the Subsonic API enabled.
+
+## Development
+
+```bash
+bun install
+bun run dev
+```
+
+`bun run dev:web` starts only the Vite renderer. The desktop app needs Electron for login, playback, and the separate windows.
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `bun run typecheck` | Runs the TypeScript checks. |
+| `bun run build` | Typechecks and builds the renderer into `dist/`. |
+| `bun run start` | Starts Electron with the built renderer. |
+| `bun run pack` | Builds an unpacked Linux app in `release/`. |
+| `bun run dist` | Builds the Linux AppImage in `release/`. |
+
+## Build the AppImage
+
+```bash
+bun run dist
+chmod +x release/LlamaDrome-*-x86_64.AppImage
+./release/LlamaDrome-*-x86_64.AppImage
+```
+
+The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extract-and-run`.
+
+## Use
+
+1. Start LlamaDrome and enter your Navidrome server address, username, and password.
+   - Example address: `https://music.example.com`
+   - If you leave out `/navidrome` or port `4533`, the app tries the common Navidrome addresses for you.
+2. Turn on **Keep me signed in on this computer** to save a salted login token.
+3. Use the **EQ**, **PL**, and **LIB** buttons on the Player to open the other windows. Their positions are saved when you move them.
+
+### Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `Space` or `X` | Play or pause |
+| `C` | Pause |
+| `V` | Stop |
+| `B` | Next track |
+| `Z` | Previous track |
+| `Left` / `Right` | Seek back or forward 5 seconds |
+| `Up` / `Down` | Change volume by 5% |
+
+## How it works
+
+- `electron/main.cjs` handles app lifecycle, the four windows, Subsonic API requests, the local media bridge, and saved login/window state.
+- `electron/preload.cjs` exposes a small, context-isolated bridge to the renderer.
+- `src/` contains the React and TypeScript interface.
+- `electron/linux-launch.cjs` handles Linux Wayland startup. When a local X11 display is available, it restarts the app once with `--ozone-platform=x11` on the command line before Electron starts, so Chromium uses one display backend and the windows keep their saved positions. Without a usable X11 display it stays on Wayland.
+- `electron/server-url.cjs` normalizes server addresses and builds candidate URLs.
+- `electron/user-data.cjs` copies saved data from the earlier app name on first start.
+
+## Privacy
+
+- LlamaDrome connects only to the Navidrome server you enter. It has no telemetry.
+- Your password is used only to make a salted Subsonic token. The password itself is not saved.
+- The media bridge listens only on `127.0.0.1` and checks the request origin.
+- The renderer has context isolation, sandboxing, navigation limits, and a Content Security Policy.

@@ -1,0 +1,1148 @@
+'use strict';
+
+const { relaunchForX11 } = require('./linux-launch.cjs');
+
+/* On Wayland, XWayland lets the player windows keep their saved positions. */
+if (relaunchForX11()) process.exit(0);
+
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  ipcMain,
+  safeStorage,
+  screen,
+} = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+const {
+  baseUrlFromUiAddress,
+  buildCandidateUrls,
+  hasUrlScheme,
+  normalizeServerUrl,
+  preferredSchemes,
+} = require('./server-url.cjs');
+
+const { migrateLegacyAppData } = require('./user-data.cjs');
+
+const APP_NAME = 'LlamaDrome';
+const API_VERSION = '1.16.1';
+const CLIENT_NAME = 'LlamaDrome';
+const ALLOWED_ENDPOINTS = new Set([
+  'ping',
+  'getAlbumList2',
+  'getAlbum',
+  'getArtist',
+  'getArtists',
+  'getGenres',
+  'getStarred2',
+  'search3',
+  'star',
+  'unstar',
+  'scrobble',
+]);
+const AUX_ROLES = ['library', 'playlist', 'equalizer'];
+const PLAYER_COMPACT_WIDTH = 392;
+const PLAYER_COMPACT_HEIGHT = 370;
+const EQUALIZER_WIDTH = 392;
+const EQUALIZER_HEIGHT = 248;
+const CONNECT_MIN_WIDTH = 940;
+const CONNECT_MIN_HEIGHT = 600;
+const LIBRARY_MIN_WIDTH = 820;
+const LIBRARY_MIN_HEIGHT = 430;
+const PLAYLIST_MIN_WIDTH = 560;
+const PLAYLIST_MIN_HEIGHT = 250;
+const DEFAULT_PLAYLIST_WIDTH = 760;
+const AUX_CLOSE_COMMANDS = {
+  library: { type: 'setLibraryOpen', value: false },
+  playlist: { type: 'setPlaylistOpen', value: false },
+  equalizer: { type: 'setEqOpen', value: false },
+};
+const PLAYER_COMMAND_TYPES = new Set([
+  'playSongs',
+  'playAt',
+  'addToQueue',
+  'removeIndices',
+  'clearQueue',
+  'togglePlay',
+  'playPauseOrMix',
+  'pauseIfPlaying',
+  'stop',
+  'playNext',
+  'nextOrMix',
+  'ejectMix',
+  'previous',
+  'seek',
+  'seekBy',
+  'setVolume',
+  'setBalance',
+  'toggleMute',
+  'toggleShuffle',
+  'cycleRepeat',
+  'setEqEnabled',
+  'toggleEq',
+  'setEqOpen',
+  'setEqGain',
+  'setPreamp',
+  'applyPreset',
+  'resetEq',
+  'setPlaylistOpen',
+  'setLibraryOpen',
+]);
+
+let mainWindow = null;
+let mediaServer = null;
+let mediaBase = '';
+let currentAuth = null;
+let currentServerInfo = null;
+let savedOnDisk = false;
+let desktopMode = false;
+let quitting = false;
+let lastPlayerState = null;
+let auxWindows = { library: null, playlist: null, equalizer: null };
+let windowStates = {};
+let windowSaveTimer = null;
+let pendingFocusRole = null;
+
+app.setName(APP_NAME);
+
+/* Bring saved login, window positions and settings over from the old app name. */
+migrateLegacyAppData();
+
+/* ------------------------------------------------------------------ */
+/* Server URLs and Subsonic requests                                   */
+/* ------------------------------------------------------------------ */
+
+function buildSubsonicUrl(auth, endpoint, params = {}, json = true) {
+  const url = new URL(`${auth.url}/rest/${endpoint}`);
+  const query = url.searchParams;
+  query.set('u', auth.username);
+  query.set('t', auth.token);
+  query.set('s', auth.salt);
+  query.set('v', API_VERSION);
+  query.set('c', CLIENT_NAME);
+  if (json) query.set('f', 'json');
+  for (const [key, rawValue] of Object.entries(params || {})) {
+    if (rawValue === undefined || rawValue === null) continue;
+    if (Array.isArray(rawValue)) {
+      for (const item of rawValue) query.append(key, String(item));
+    } else {
+      query.append(key, String(rawValue));
+    }
+  }
+  return url.toString();
+}
+
+function serverHost(auth) {
+  try {
+    const parsed = new URL(auth.url);
+    const suffix = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '';
+    return `${parsed.host}${suffix}`;
+  } catch {
+    return auth.url;
+  }
+}
+
+function friendlyApiError(code, message) {
+  switch (code) {
+    case 40:
+      return 'Wrong username or password. Check the details and try again.';
+    case 44:
+      return 'The API key was rejected. Check the key and try again.';
+    case 50:
+      return 'This user is not allowed to use this feature on the server.';
+    case 70:
+      return 'That item is not in the library, or this user cannot access it.';
+    default:
+      return message || `Navidrome reported an error (code ${code ?? 'unknown'}).`;
+  }
+}
+
+async function subsonicRequest(auth, endpoint, params = {}, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 20000;
+  const url = buildSubsonicUrl(auth, endpoint, params, true);
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const name = error && error.name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      return {
+        ok: false,
+        error: {
+          kind: 'network',
+          message: 'The server took too long to answer. Check that it is running and reachable, then try again.',
+        },
+      };
+    }
+    const causeCode = error && error.cause && error.cause.code ? String(error.cause.code) : '';
+    let message;
+    if (['ERR_SSL_WRONG_VERSION_NUMBER', 'ERR_SSL_UNEXPECTED_RECORD', 'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION', 'EPROTO'].includes(causeCode)) {
+      message = `${serverHost(auth)} did not answer with HTTPS. Change the server address to start with http://.`;
+    } else if (['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED'].includes(causeCode)) {
+      message = `The HTTPS certificate for ${serverHost(auth)} is not trusted. Check the server address, or use http:// for a local server.`;
+    } else {
+      message = `Could not reach ${serverHost(auth)}${causeCode ? ` (${causeCode})` : ''}. Check the address and your network connection.`;
+    }
+    return { ok: false, error: { kind: 'network', message } };
+  }
+
+  const redirectBase = baseUrlFromUiAddress(response.url);
+
+  if (!response.ok) {
+    let message;
+    if (response.status === 404) {
+      message = 'The server answered 404. Check the server address, including any base path such as /navidrome.';
+    } else if (response.status === 401 || response.status === 403) {
+      message = 'The server refused the request. Check the username, password, and server permissions.';
+    } else if (response.status === 429) {
+      message = 'The server is handling too many requests. Wait a minute and try again.';
+    } else {
+      message = `The server answered with HTTP ${response.status}. Try again shortly.`;
+    }
+    return {
+      ok: false,
+      error: { kind: 'server', message, httpStatus: response.status },
+      discoveryUrl: redirectBase || undefined,
+    };
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    return {
+      ok: false,
+      error: {
+        kind: 'server',
+        message: 'This address did not return a Navidrome API response. Check the server address, including any base path.',
+      },
+      discoveryUrl: redirectBase || undefined,
+    };
+  }
+
+  const body = payload && payload['subsonic-response'];
+  if (!body) {
+    return {
+      ok: false,
+      error: {
+        kind: 'server',
+        message: 'This address did not return a Navidrome API response. Check the server address, including any base path.',
+      },
+      discoveryUrl: redirectBase || undefined,
+    };
+  }
+  if (body.status !== 'ok') {
+    const code = body.error && body.error.code;
+    const message = friendlyApiError(code, body.error && body.error.message);
+    return {
+      ok: false,
+      error: {
+        kind: code === 40 || code === 43 || code === 44 ? 'auth' : 'api',
+        code,
+        message,
+      },
+    };
+  }
+  return { ok: true, data: body };
+}
+
+/* Pick the most useful failure to show when no Navidrome server was found. */
+function pickConnectError(current, candidate) {
+  const rank = (result) => {
+    const error = result && result.error;
+    if (!error) return 0;
+    const message = error.message || '';
+    if (message.includes('did not answer with HTTPS') || message.includes('certificate')) return 3;
+    if (error.kind !== 'network') return 2;
+    return 1;
+  };
+  if (!candidate) return current;
+  if (!current) return candidate;
+  return rank(candidate) >= rank(current) ? candidate : current;
+}
+
+function isNavidromeAnswer(result) {
+  return Boolean(result && (result.ok || (result.error && typeof result.error.code === 'number')));
+}
+
+function originOf(address) {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return address;
+  }
+}
+
+/*
+ * Find the working server address, then log in. Address probing uses a
+ * throwaway login so the real token is only sent to the chosen Navidrome URL.
+ */
+async function resolveServerConnection(rawUrl, username, salt, token, timeoutMs = 15000) {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) throw new Error('Enter your Navidrome server address.');
+  const explicitScheme = hasUrlScheme(trimmed);
+  if (explicitScheme && !/^https?:\/\//i.test(trimmed)) {
+    normalizeServerUrl(trimmed);
+  }
+  const schemes = explicitScheme ? [null] : preferredSchemes(trimmed);
+  const probeAuth = {
+    username: 'llamadrome-discovery',
+    salt: 'llamadrome-discovery',
+    token: '00000000000000000000000000000000',
+  };
+  const tried = new Set();
+  const failedOrigins = new Set();
+  const deadline = Date.now() + 16000;
+  let bestFailure = null;
+  let foundUrl = null;
+
+  for (const scheme of schemes) {
+    let queue;
+    try {
+      queue = buildCandidateUrls(trimmed, scheme || 'http');
+    } catch (error) {
+      if (explicitScheme) throw error;
+      continue;
+    }
+
+    while (queue.length > 0) {
+      if (Date.now() >= deadline) break;
+      const candidate = queue.shift();
+      const key = candidate.toLowerCase();
+      if (tried.has(key) || failedOrigins.has(originOf(candidate))) continue;
+      tried.add(key);
+      const probeTimeout = Math.max(800, Math.min(5000, deadline - Date.now()));
+      const result = await subsonicRequest({ url: candidate, ...probeAuth }, 'ping', {}, { timeoutMs: probeTimeout });
+      if (isNavidromeAnswer(result)) {
+        foundUrl = candidate;
+        break;
+      }
+      if (result.error && result.error.kind === 'network') {
+        failedOrigins.add(originOf(candidate));
+      }
+      if (result.discoveryUrl) {
+        const discoveredKey = result.discoveryUrl.toLowerCase();
+        if (!tried.has(discoveredKey) && !queue.some((item) => item.toLowerCase() === discoveredKey)) {
+          queue.unshift(result.discoveryUrl);
+        }
+      }
+      bestFailure = pickConnectError(bestFailure, result);
+    }
+    if (foundUrl) break;
+    if (Date.now() >= deadline) break;
+  }
+
+  if (!foundUrl) {
+    return {
+      ok: false,
+      auth: null,
+      result: bestFailure || {
+        ok: false,
+        error: { kind: 'network', message: 'Could not reach the server. Check the address and your network connection.' },
+      },
+    };
+  }
+
+  const auth = { url: foundUrl, username, salt, token };
+  const result = await subsonicRequest(auth, 'ping', {}, { timeoutMs });
+  return { ok: result.ok, auth, result };
+}
+
+function serverInfoFromPing(data) {
+  return {
+    type: typeof data.type === 'string' ? data.type : 'Navidrome',
+    serverVersion: typeof data.serverVersion === 'string' ? data.serverVersion : '',
+    apiVersion: typeof data.version === 'string' ? data.version : '',
+    openSubsonic: Boolean(data.openSubsonic),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Saved login                                                         */
+/* ------------------------------------------------------------------ */
+
+function authFilePath() {
+  return path.join(app.getPath('userData'), 'auth.json');
+}
+
+function isValidAuth(value) {
+  return Boolean(
+    value &&
+      typeof value.url === 'string' &&
+      typeof value.username === 'string' &&
+      typeof value.salt === 'string' &&
+      typeof value.token === 'string',
+  );
+}
+
+function saveAuthToDisk(auth) {
+  const raw = JSON.stringify(auth);
+  const file = { version: 1 };
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      file.mode = 'safeStorage';
+      file.data = safeStorage.encryptString(raw).toString('base64');
+    } else {
+      file.mode = 'base64';
+      file.data = Buffer.from(raw, 'utf8').toString('base64');
+    }
+    const target = authFilePath();
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify(file), { mode: 0o600 });
+    try {
+      fs.chmodSync(target, 0o600);
+    } catch {
+      /* best effort on filesystems without chmod */
+    }
+    savedOnDisk = true;
+  } catch (error) {
+    console.error('Could not save login:', error);
+    savedOnDisk = false;
+  }
+}
+
+function loadAuthFromDisk() {
+  try {
+    const target = authFilePath();
+    if (!fs.existsSync(target)) return null;
+    const file = JSON.parse(fs.readFileSync(target, 'utf8'));
+    let raw;
+    if (file.mode === 'safeStorage') {
+      raw = safeStorage.decryptString(Buffer.from(file.data, 'base64'));
+    } else {
+      raw = Buffer.from(file.data, 'base64').toString('utf8');
+    }
+    const auth = JSON.parse(raw);
+    if (!isValidAuth(auth)) return null;
+    savedOnDisk = true;
+    return { url: auth.url, username: auth.username, salt: auth.salt, token: auth.token };
+  } catch (error) {
+    console.error('Could not load saved login:', error && error.message);
+    return null;
+  }
+}
+
+function clearSavedAuth() {
+  try {
+    fs.rmSync(authFilePath(), { force: true });
+  } catch {
+    /* ignore */
+  }
+  savedOnDisk = false;
+}
+
+function publicAuth(auth) {
+  if (!auth) return null;
+  return { url: auth.url, username: auth.username, remember: savedOnDisk };
+}
+
+/* ------------------------------------------------------------------ */
+/* Local media bridge (audio stream + cover art)                       */
+/* ------------------------------------------------------------------ */
+
+function sendText(res, status, text) {
+  res.writeHead(status, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(text);
+}
+
+/* Only this app's own pages may read media from the loopback bridge. */
+function allowedMediaOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return '';
+  if (origin === 'null') return 'null';
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    try {
+      if (new URL(devUrl).origin === origin) return origin;
+    } catch {
+      /* ignore a bad dev server URL */
+    }
+  }
+  return null;
+}
+
+async function handleMediaRequest(req, res) {
+  const allowedOrigin = allowedMediaOrigin(req);
+  if (allowedOrigin === null) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('Forbidden');
+    return;
+  }
+  res.setHeader('Vary', 'Origin');
+  if (allowedOrigin) res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': 'Range',
+    });
+    res.end();
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendText(res, 405, 'Method not allowed');
+    return;
+  }
+  if (!currentAuth) {
+    sendText(res, 503, 'Not connected to Navidrome');
+    return;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(req.url, mediaBase);
+  } catch {
+    sendText(res, 400, 'Bad request');
+    return;
+  }
+  const id = parsed.searchParams.get('id');
+  if (!id) {
+    sendText(res, 400, 'Missing media id');
+    return;
+  }
+
+  let endpoint;
+  const params = { id };
+  if (parsed.pathname === '/stream') {
+    endpoint = 'stream';
+  } else if (parsed.pathname === '/cover') {
+    endpoint = 'getCoverArt';
+    const size = Number(parsed.searchParams.get('size'));
+    if (Number.isFinite(size) && size > 0) {
+      params.size = Math.max(32, Math.min(1400, Math.round(size)));
+    }
+  } else {
+    sendText(res, 404, 'Not found');
+    return;
+  }
+
+  const target = buildSubsonicUrl(currentAuth, endpoint, params, false);
+  const controller = new AbortController();
+  let nodeStream = null;
+  res.once('close', () => {
+    if (nodeStream) nodeStream.destroy();
+    if (!res.writableEnded) controller.abort();
+  });
+
+  const upstreamHeaders = {};
+  if (req.headers.range) upstreamHeaders.Range = req.headers.range;
+
+  try {
+    const upstream = await fetch(target, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers: upstreamHeaders,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+
+    const headers = {
+      'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+      'Cache-Control': parsed.pathname === '/cover' ? 'private, max-age=3600' : 'no-store',
+    };
+    for (const name of ['content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']) {
+      const value = upstream.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    if (upstream.status === 429) {
+      const retryAfter = upstream.headers.get('retry-after');
+      if (retryAfter) headers['Retry-After'] = retryAfter;
+    }
+    res.writeHead(upstream.status, headers);
+
+    if (req.method === 'HEAD' || !upstream.body) {
+      res.end();
+      return;
+    }
+    nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.writableEnded) res.destroy();
+    });
+    nodeStream.pipe(res);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      if (!res.headersSent) res.destroy();
+      return;
+    }
+    if (!res.headersSent) {
+      sendText(res, 502, 'Could not fetch this media from Navidrome.');
+    } else if (!res.writableEnded) {
+      res.destroy();
+    }
+  }
+}
+
+function startMediaServer() {
+  return new Promise((resolve, reject) => {
+    mediaServer = http.createServer((req, res) => {
+      handleMediaRequest(req, res).catch(() => {
+        if (!res.headersSent) sendText(res, 500, 'Media bridge error');
+        else if (!res.writableEnded) res.destroy();
+      });
+    });
+    mediaServer.once('error', reject);
+    mediaServer.listen(0, '127.0.0.1', () => {
+      const address = mediaServer.address();
+      mediaBase = `http://127.0.0.1:${address.port}`;
+      resolve(mediaBase);
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* IPC handlers                                                        */
+/* ------------------------------------------------------------------ */
+
+function sanitizeParams(input) {
+  const output = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return output;
+  for (const [key, value] of Object.entries(input).slice(0, 40)) {
+    if (value === undefined || value === null) continue;
+    if (typeof value === 'string') output[key] = value.slice(0, 1000);
+    else if (typeof value === 'number' && Number.isFinite(value)) output[key] = value;
+    else if (typeof value === 'boolean') output[key] = value;
+    else if (Array.isArray(value)) output[key] = value.slice(0, 200).map((item) => String(item).slice(0, 200));
+  }
+  return output;
+}
+
+function registerIpc() {
+  ipcMain.on('winamp:config', (event) => {
+    event.returnValue = {
+      mediaBase,
+      platform: process.platform,
+      auth: publicAuth(currentAuth),
+      info: currentServerInfo,
+    };
+  });
+
+  ipcMain.on('winamp:player-state', (event, message) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+    if (!message || typeof message !== 'object') return;
+    if (message.kind === 'full' && message.state && typeof message.state === 'object') {
+      lastPlayerState = message.state;
+    } else if (message.kind === 'time' && lastPlayerState) {
+      lastPlayerState = {
+        ...lastPlayerState,
+        currentTime: Number(message.currentTime) || 0,
+        duration: Number(message.duration) || 0,
+      };
+    } else {
+      return;
+    }
+    for (const role of AUX_ROLES) {
+      const win = auxWindows[role];
+      if (win && !win.isDestroyed()) win.webContents.send('winamp:player-state', message);
+    }
+    if (message.kind === 'full') applyAuxVisibility();
+  });
+
+  ipcMain.on('winamp:player-command', (_event, command) => {
+    if (!command || typeof command !== 'object' || !PLAYER_COMMAND_TYPES.has(command.type)) return;
+    forwardPlayerCommand(command);
+  });
+
+  ipcMain.handle('winamp:get-player-state', async () => ({ state: lastPlayerState }));
+
+  ipcMain.on('winamp:focus-window', (_event, role) => {
+    if (!AUX_ROLES.includes(role)) return;
+    const win = auxWindows[role];
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      if (win.webContents.isLoading()) {
+        pendingFocusRole = role;
+      } else {
+        win.show();
+        win.focus();
+        if (pendingFocusRole === role) pendingFocusRole = null;
+      }
+    } else {
+      pendingFocusRole = role;
+    }
+  });
+
+  ipcMain.on('winamp:window-control', (event, action) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+    if (action === 'minimize') win.minimize();
+    else if (action === 'maximize') {
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+    } else if (action === 'close') win.close();
+  });
+
+  ipcMain.handle('nd:restore', async () => {
+    return { ok: true, auth: publicAuth(currentAuth), info: currentServerInfo };
+  });
+
+  ipcMain.handle('nd:connect', async (_event, input) => {
+    try {
+      const payload = input && typeof input === 'object' ? input : {};
+      const username = typeof payload.username === 'string' ? payload.username.trim() : '';
+      const password = typeof payload.password === 'string' ? payload.password : '';
+      const remember = Boolean(payload.remember);
+      if (!username) return { ok: false, error: { kind: 'input', message: 'Enter your Navidrome username.' } };
+      if (!password) return { ok: false, error: { kind: 'input', message: 'Enter your Navidrome password.' } };
+
+      const salt = crypto.randomBytes(12).toString('hex');
+      const token = crypto.createHash('md5').update(password + salt, 'utf8').digest('hex');
+      const resolved = await resolveServerConnection(payload.url, username, salt, token, 15000);
+      if (!resolved.ok || !resolved.auth) return resolved.result;
+      const auth = resolved.auth;
+      const result = resolved.result;
+
+      currentAuth = auth;
+      currentServerInfo = serverInfoFromPing(result.data);
+      if (remember) saveAuthToDisk(auth);
+      else clearSavedAuth();
+      if (!desktopMode) enterDesktopMode();
+      broadcastAuth();
+      return {
+        ok: true,
+        auth: publicAuth(auth),
+        info: currentServerInfo,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: { kind: 'input', message: error instanceof Error ? error.message : 'Could not connect.' },
+      };
+    }
+  });
+
+  ipcMain.handle('nd:disconnect', async () => {
+    currentAuth = null;
+    currentServerInfo = null;
+    clearSavedAuth();
+    broadcastAuth();
+    enterConnectMode();
+    return { ok: true };
+  });
+
+  ipcMain.handle('nd:api', async (_event, endpoint, rawParams) => {
+    if (typeof endpoint !== 'string' || !ALLOWED_ENDPOINTS.has(endpoint)) {
+      return { ok: false, error: { kind: 'input', message: 'Unsupported library request.' } };
+    }
+    if (!currentAuth) {
+      return { ok: false, error: { kind: 'auth', message: 'Connect to your Navidrome server first.' } };
+    }
+    const result = await subsonicRequest(currentAuth, endpoint, sanitizeParams(rawParams));
+    if (endpoint === 'ping' && result.ok) currentServerInfo = serverInfoFromPing(result.data);
+    return result;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Window management                                                   */
+/* ------------------------------------------------------------------ */
+
+function windowStatePath() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowStates() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistWindowStates() {
+  if (windowSaveTimer) {
+    clearTimeout(windowSaveTimer);
+    windowSaveTimer = null;
+  }
+  try {
+    const states = { ...windowStates };
+    for (const role of AUX_ROLES) {
+      const win = auxWindows[role];
+      if (win && !win.isDestroyed()) states[role] = win.getNormalBounds();
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && desktopMode) states.player = mainWindow.getNormalBounds();
+    windowStates = states;
+    fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
+    fs.writeFileSync(windowStatePath(), JSON.stringify(states));
+  } catch (error) {
+    console.error('Could not save window positions:', error);
+  }
+}
+
+function scheduleSaveWindowStates() {
+  if (windowSaveTimer) clearTimeout(windowSaveTimer);
+  windowSaveTimer = setTimeout(() => {
+    windowSaveTimer = null;
+    persistWindowStates();
+  }, 350);
+}
+
+function rememberWindowBounds(role, win) {
+  if (!win || win.isDestroyed()) return;
+  if (role === 'player' && !desktopMode) return;
+  windowStates[role] = win.getNormalBounds();
+  scheduleSaveWindowStates();
+}
+
+function clampSavedBounds(saved, fallback, minWidth, minHeight) {
+  if (!saved || !['x', 'y', 'width', 'height'].every((key) => Number.isFinite(saved[key]))) {
+    return fallback;
+  }
+  const display = screen.getDisplayMatching({
+    x: saved.x,
+    y: saved.y,
+    width: Math.max(1, saved.width),
+    height: Math.max(1, saved.height),
+  });
+  const area = display.workArea;
+  const width = Math.round(Math.min(Math.max(minWidth, saved.width), Math.max(minWidth, area.width)));
+  const height = Math.round(Math.min(Math.max(minHeight, saved.height), Math.max(minHeight, area.height)));
+  const maxX = area.x + Math.max(0, area.width - width);
+  const maxY = area.y + Math.max(0, area.height - height);
+  return {
+    x: Math.round(Math.min(Math.max(saved.x, area.x), maxX)),
+    y: Math.round(Math.min(Math.max(saved.y, area.y), maxY)),
+    width,
+    height,
+  };
+}
+
+function primaryWorkArea() {
+  return screen.getPrimaryDisplay().workArea;
+}
+
+function connectWindowBounds() {
+  const area = primaryWorkArea();
+  const width = Math.min(1180, Math.max(600, area.width - 40));
+  const height = Math.min(820, Math.max(520, area.height - 40));
+  return {
+    x: Math.round(area.x + Math.max(0, (area.width - width) / 2)),
+    y: Math.round(area.y + Math.max(0, (area.height - height) / 2)),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
+function defaultLayout(area) {
+  const margin = 20;
+  const gap = 12;
+  const leftX = area.x + margin;
+  const top = area.y + margin;
+  const player = {
+    x: leftX,
+    y: top,
+    width: PLAYER_COMPACT_WIDTH,
+    height: PLAYER_COMPACT_HEIGHT,
+  };
+  const equalizer = {
+    x: leftX,
+    y: player.y + player.height + gap,
+    width: EQUALIZER_WIDTH,
+    height: EQUALIZER_HEIGHT,
+  };
+  const rightX = leftX + Math.max(PLAYER_COMPACT_WIDTH, EQUALIZER_WIDTH) + gap;
+  const availableWidth = area.x + area.width - margin - rightX;
+  const rightWidth = Math.max(LIBRARY_MIN_WIDTH, Math.min(1060, availableWidth));
+  const availableHeight = area.height - margin * 2;
+  const playlistHeight = Math.max(240, Math.min(360, Math.round(availableHeight * 0.34)));
+  const libraryHeight = Math.max(360, availableHeight - gap - playlistHeight);
+  const library = {
+    x: rightX,
+    y: top,
+    width: Math.max(320, Math.min(rightWidth, availableWidth)),
+    height: libraryHeight,
+  };
+  const playlist = {
+    x: rightX,
+    y: library.y + library.height + gap,
+    width: Math.min(DEFAULT_PLAYLIST_WIDTH, library.width),
+    height: playlistHeight,
+  };
+  return { player, equalizer, library, playlist };
+}
+
+function resolveRoleBounds(role) {
+  const fallback = defaultLayout(primaryWorkArea())[role];
+  const saved = windowStates[role];
+  if (role === 'player') return clampSavedBounds(saved, fallback, PLAYER_COMPACT_WIDTH, PLAYER_COMPACT_HEIGHT);
+  if (role === 'equalizer') return clampSavedBounds(saved, fallback, EQUALIZER_WIDTH, EQUALIZER_HEIGHT);
+  if (role === 'library') return clampSavedBounds(saved, fallback, LIBRARY_MIN_WIDTH, LIBRARY_MIN_HEIGHT);
+  return clampSavedBounds(saved, fallback, PLAYLIST_MIN_WIDTH, PLAYLIST_MIN_HEIGHT);
+}
+
+function webPreferences() {
+  return {
+    preload: path.join(__dirname, 'preload.cjs'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    webSecurity: true,
+    spellcheck: false,
+  };
+}
+
+function rendererUrl(role) {
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (!devUrl) return null;
+  const url = new URL(devUrl);
+  url.searchParams.set('view', role);
+  return url.toString();
+}
+
+function attachWindowSecurity(win) {
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, url) => {
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    const allowed = devUrl ? url.startsWith(devUrl) : url.startsWith('file://');
+    if (!allowed) event.preventDefault();
+  });
+}
+
+function loadRoleWindow(win, role) {
+  const devUrl = rendererUrl(role);
+  if (devUrl) {
+    win.loadURL(devUrl);
+    if (process.env.LLAMADROME_DEVTOOLS === '1') {
+      win.webContents.openDevTools({ mode: 'detach' });
+    }
+  } else {
+    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: { view: role } });
+  }
+}
+
+function sendMaximized(win, value) {
+  if (win && !win.isDestroyed()) win.webContents.send('winamp:maximized', value);
+}
+
+function attachWindowTracking(role, win) {
+  win.on('move', () => rememberWindowBounds(role, win));
+  win.on('resize', () => rememberWindowBounds(role, win));
+  win.on('maximize', () => sendMaximized(win, true));
+  win.on('unmaximize', () => sendMaximized(win, false));
+}
+
+function roleFlag(role) {
+  if (!lastPlayerState) return false;
+  if (role === 'library') return lastPlayerState.libraryOpen !== false;
+  if (role === 'playlist') return lastPlayerState.playlistOpen !== false;
+  return lastPlayerState.eqOpen !== false;
+}
+
+function forwardPlayerCommand(command) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('winamp:player-command', command);
+  }
+}
+
+function broadcastAuth() {
+  const payload = { auth: publicAuth(currentAuth), info: currentServerInfo };
+  for (const win of [mainWindow, auxWindows.library, auxWindows.playlist, auxWindows.equalizer]) {
+    if (win && !win.isDestroyed()) win.webContents.send('winamp:auth-changed', payload);
+  }
+}
+
+function createAuxWindow(role) {
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  const bounds = resolveRoleBounds(role);
+  const fixed = role === 'equalizer';
+  const win = new BrowserWindow({
+    ...bounds,
+    minWidth: role === 'library' ? LIBRARY_MIN_WIDTH : role === 'playlist' ? PLAYLIST_MIN_WIDTH : EQUALIZER_WIDTH,
+    minHeight: role === 'library' ? LIBRARY_MIN_HEIGHT : role === 'playlist' ? PLAYLIST_MIN_HEIGHT : EQUALIZER_HEIGHT,
+    show: false,
+    frame: false,
+    resizable: !fixed,
+    maximizable: role === 'library',
+    fullscreenable: false,
+    backgroundColor: role === 'library' ? '#0b4f58' : role === 'playlist' ? '#030b0f' : '#c6c4bc',
+    title: `${APP_NAME} - ${role === 'library' ? 'Library' : role === 'playlist' ? 'Playlist' : 'Equalizer'}`,
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: webPreferences(),
+  });
+
+  auxWindows[role] = win;
+  attachWindowSecurity(win);
+  attachWindowTracking(role, win);
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed() || auxWindows[role] !== win) return;
+    if (desktopMode && currentAuth && roleFlag(role)) {
+      if (pendingFocusRole === role) {
+        pendingFocusRole = null;
+        win.show();
+        win.focus();
+      } else {
+        win.showInactive();
+      }
+    }
+  });
+  win.on('closed', () => {
+    if (auxWindows[role] === win) auxWindows[role] = null;
+  });
+  win.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+    const command = AUX_CLOSE_COMMANDS[role];
+    if (command) forwardPlayerCommand(command);
+  });
+  loadRoleWindow(win, role);
+  return win;
+}
+
+function applyAuxVisibility() {
+  if (!desktopMode || !currentAuth || !lastPlayerState) {
+    for (const role of AUX_ROLES) {
+      const win = auxWindows[role];
+      if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+    }
+    return;
+  }
+  for (const role of AUX_ROLES) {
+    const shouldOpen = roleFlag(role);
+    let win = auxWindows[role];
+    if (shouldOpen) {
+      if (!win || win.isDestroyed()) win = createAuxWindow(role);
+      if (!win.webContents.isLoading() && !win.isVisible()) {
+        if (pendingFocusRole === role) {
+          pendingFocusRole = null;
+          win.show();
+          win.focus();
+        } else {
+          win.showInactive();
+        }
+      }
+    } else {
+      if (pendingFocusRole === role) pendingFocusRole = null;
+      if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+    }
+  }
+}
+
+function destroyAuxWindows() {
+  for (const role of AUX_ROLES) {
+    const win = auxWindows[role];
+    auxWindows[role] = null;
+    if (win && !win.isDestroyed()) win.destroy();
+  }
+  pendingFocusRole = null;
+}
+
+function enterDesktopMode() {
+  desktopMode = true;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const bounds = resolveRoleBounds('player');
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  mainWindow.setResizable(true);
+  mainWindow.setMinimumSize(PLAYER_COMPACT_WIDTH, PLAYER_COMPACT_HEIGHT);
+  mainWindow.setBounds(bounds);
+  mainWindow.setResizable(false);
+  mainWindow.setMaximizable(false);
+  mainWindow.setBackgroundColor('#c6c4bc');
+  mainWindow.show();
+  applyAuxVisibility();
+}
+
+function enterConnectMode() {
+  desktopMode = false;
+  lastPlayerState = null;
+  destroyAuxWindows();
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setResizable(true);
+  mainWindow.setMaximizable(true);
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  mainWindow.setMinimumSize(CONNECT_MIN_WIDTH, CONNECT_MIN_HEIGHT);
+  mainWindow.setBounds(connectWindowBounds());
+  mainWindow.setBackgroundColor('#0b4f58');
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createPlayerWindow() {
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  desktopMode = Boolean(currentAuth);
+  const bounds = desktopMode ? resolveRoleBounds('player') : connectWindowBounds();
+  mainWindow = new BrowserWindow({
+    ...bounds,
+    minWidth: desktopMode ? PLAYER_COMPACT_WIDTH : CONNECT_MIN_WIDTH,
+    minHeight: desktopMode ? PLAYER_COMPACT_HEIGHT : CONNECT_MIN_HEIGHT,
+    show: false,
+    frame: false,
+    resizable: !desktopMode,
+    maximizable: !desktopMode,
+    fullscreenable: false,
+    backgroundColor: desktopMode ? '#c6c4bc' : '#0b4f58',
+    title: `${APP_NAME} - Player`,
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: webPreferences(),
+  });
+
+  attachWindowSecurity(mainWindow);
+  attachWindowTracking('player', mainWindow);
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow) mainWindow.show();
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    if (!quitting) app.quit();
+  });
+  loadRoleWindow(mainWindow, 'player');
+}
+
+/* ------------------------------------------------------------------ */
+/* App lifecycle                                                       */
+/* ------------------------------------------------------------------ */
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const windows = [mainWindow, ...AUX_ROLES.map((role) => auxWindows[role])];
+    for (const win of windows) {
+      if (!win || win.isDestroyed()) continue;
+      if (win === mainWindow || win.isVisible()) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+  });
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    currentAuth = loadAuthFromDisk();
+    windowStates = loadWindowStates();
+    try {
+      await startMediaServer();
+    } catch (error) {
+      console.error('Could not start media bridge:', error);
+    }
+    registerIpc();
+    createPlayerWindow();
+
+    app.on('activate', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) createPlayerWindow();
+    });
+  });
+
+  app.on('before-quit', () => {
+    quitting = true;
+    persistWindowStates();
+    destroyAuxWindows();
+    if (mediaServer) mediaServer.close();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

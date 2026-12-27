@@ -1,0 +1,308 @@
+import { useId, useRef, useState } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { clamp, cn } from '../lib/format';
+
+/* ------------------------------------------------------------------ */
+/* Seven-segment LCD time display                                      */
+/* ------------------------------------------------------------------ */
+
+const SEGMENT_LINES: Record<string, [number, number, number, number]> = {
+  a: [4, 3, 18, 3],
+  b: [20, 5, 20, 18],
+  c: [20, 24, 20, 37],
+  d: [4, 39, 18, 39],
+  e: [2, 24, 2, 37],
+  f: [2, 5, 2, 18],
+  g: [4, 21, 18, 21],
+};
+
+const DIGIT_SEGMENTS: Record<string, string[]> = {
+  '0': ['a', 'b', 'c', 'd', 'e', 'f'],
+  '1': ['b', 'c'],
+  '2': ['a', 'b', 'g', 'e', 'd'],
+  '3': ['a', 'b', 'g', 'c', 'd'],
+  '4': ['f', 'g', 'b', 'c'],
+  '5': ['a', 'f', 'g', 'c', 'd'],
+  '6': ['a', 'f', 'g', 'e', 'c', 'd'],
+  '7': ['a', 'b', 'c'],
+  '8': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+  '9': ['a', 'b', 'c', 'd', 'f', 'g'],
+};
+
+const SEGMENT_KEYS = Object.keys(SEGMENT_LINES);
+const DIGIT_X = [6, 30, 64, 88];
+
+function displayDigits(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const capped = Math.min(total, 99 * 60 + 59);
+  const minutes = Math.floor(capped / 60);
+  const secs = capped % 60;
+  return `${String(minutes).padStart(2, '0')}${String(secs).padStart(2, '0')}`;
+}
+
+interface SegmentDisplayProps {
+  seconds: number;
+  colonBlink?: boolean;
+  dim?: boolean;
+  className?: string;
+}
+
+export function SegmentDisplay({ seconds, colonBlink = false, dim = false, className }: SegmentDisplayProps) {
+  const digits = displayDigits(seconds);
+  const label = `${Math.floor(seconds / 60)} minutes ${Math.floor(seconds % 60)} seconds`;
+  return (
+    <svg
+      className={cn('segment-display', dim && 'is-dim', className)}
+      viewBox="0 0 116 42"
+      role="img"
+      aria-label={`Elapsed time ${label}`}
+    >
+      {digits.split('').map((digit, digitIndex) => {
+        const active = DIGIT_SEGMENTS[digit] ?? [];
+        return (
+          <g key={digitIndex} transform={`translate(${DIGIT_X[digitIndex]} 0) skewX(-7)`}>
+            {SEGMENT_KEYS.map((key) => {
+              const [x1, y1, x2, y2] = SEGMENT_LINES[key];
+              return (
+                <line
+                  key={key}
+                  className="seg-ghost"
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                />
+              );
+            })}
+            <g className="seg-active">
+              {active.map((key) => {
+                const [x1, y1, x2, y2] = SEGMENT_LINES[key];
+                return <line key={key} x1={x1} y1={y1} x2={x2} y2={y2} />;
+              })}
+            </g>
+            {digitIndex === 1 && (
+              <g className={cn('seg-colon', colonBlink && 'is-blinking')}>
+                <circle cx={53.5} cy={11} r={2.5} />
+                <circle cx={53.5} cy={29} r={2.5} />
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Retro lightning bolt logo                                           */
+/* ------------------------------------------------------------------ */
+
+interface BoltLogoProps {
+  size?: number;
+  className?: string;
+}
+
+export function BoltLogo({ size = 58, className }: BoltLogoProps) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg
+      className={cn('bolt-logo', className)}
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={`${id}-gold`} cx="36%" cy="30%" r="78%">
+          <stop offset="0" stopColor="#fff8b0" />
+          <stop offset="0.35" stopColor="#ffcd3c" />
+          <stop offset="0.74" stopColor="#f08a16" />
+          <stop offset="1" stopColor="#b64a08" />
+        </radialGradient>
+        <linearGradient id={`${id}-shine`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <circle cx="50" cy="52" r="43" fill="#020a08" opacity="0.55" />
+      <circle cx="50" cy="48" r="42" fill={`url(#${id}-gold)`} stroke="#261502" strokeWidth="5" />
+      <path
+        d="M22 39 A35 35 0 0 1 62 13"
+        fill="none"
+        stroke={`url(#${id}-shine)`}
+        strokeWidth="7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M59 10 L30 56 L47 56 L39 89 L74 42 L55 42 L66 10 Z"
+        fill="#11150e"
+        stroke="#11150e"
+        strokeWidth="3.5"
+        strokeLinejoin="round"
+      />
+      <path d="M57 18 L39 48" fill="none" stroke="#465a3f" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom drag slider (mouse, touch, pen and keyboard)                 */
+/* ------------------------------------------------------------------ */
+
+interface RetroSliderProps {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  keyStep?: number;
+  onChange: (value: number) => void;
+  orientation?: 'horizontal' | 'vertical';
+  ariaLabel: string;
+  ariaValueText?: string;
+  className?: string;
+  disabled?: boolean;
+  fillTone?: 'green' | 'amber';
+}
+
+export function RetroSlider({
+  value,
+  min,
+  max,
+  step = 0.01,
+  keyStep,
+  onChange,
+  orientation = 'horizontal',
+  ariaLabel,
+  ariaValueText,
+  className,
+  disabled = false,
+  fillTone = 'green',
+}: RetroSliderProps) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const range = Math.max(1e-9, max - min);
+  const pct = clamp((value - min) / range, 0, 1);
+
+  const quantize = (raw: number) => {
+    const stepped = Math.round((raw - min) / step) * step + min;
+    return Number(clamp(stepped, min, max).toFixed(4));
+  };
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const ratio =
+      orientation === 'vertical'
+        ? 1 - (clientY - rect.top) / Math.max(1, rect.height)
+        : (clientX - rect.left) / Math.max(1, rect.width);
+    onChange(quantize(min + clamp(ratio, 0, 1) * range));
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    updateFromPointer(event.clientX, event.clientY);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragging || disabled) return;
+    event.preventDefault();
+    updateFromPointer(event.clientX, event.clientY);
+  };
+
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    setDragging(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* pointer capture may already be released */
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const delta = keyStep ?? step;
+    let next: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = value + delta;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = value - delta;
+    else if (event.key === 'Home') next = min;
+    else if (event.key === 'End') next = max;
+    else if (event.key === 'PageUp') next = value + delta * 5;
+    else if (event.key === 'PageDown') next = value - delta * 5;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onChange(quantize(next));
+  };
+
+  const vertical = orientation === 'vertical';
+  return (
+    <div
+      className={cn(
+        'retro-slider',
+        orientation,
+        dragging && 'is-dragging',
+        disabled && 'is-disabled',
+        `tone-${fillTone}`,
+        className,
+      )}
+    >
+      <div
+        ref={trackRef}
+        className="slider-track"
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel}
+        aria-orientation={orientation}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={Number(value.toFixed(2))}
+        aria-valuetext={ariaValueText}
+        aria-disabled={disabled || undefined}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onKeyDown={handleKeyDown}
+      >
+        <span
+          className="slider-fill"
+          style={vertical ? { height: `${pct * 100}%` } : { width: `${pct * 100}%` }}
+        />
+        <span
+          className="slider-thumb"
+          style={vertical ? { bottom: `${pct * 100}%` } : { left: `${pct * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Small bevel helpers                                                 */
+/* ------------------------------------------------------------------ */
+
+export function TitleBar({
+  icon,
+  title,
+  subtitle,
+  actions,
+}: {
+  icon?: ReactNode;
+  title: string;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="win-titlebar">
+      {icon && <span className="win-titlebar-icon">{icon}</span>}
+      <span className="win-titlebar-title">{title}</span>
+      {subtitle && <span className="win-titlebar-sub">{subtitle}</span>}
+      {actions && <div className="win-titlebar-actions">{actions}</div>}
+    </div>
+  );
+}
