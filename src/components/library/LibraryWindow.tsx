@@ -22,7 +22,7 @@ import type {
 } from '../../types';
 import type { PlayerControls } from '../../hooks/usePlayer';
 import { cn, errorMessage, formatCount, serverLabelFromUrl, shuffleCopy } from '../../lib/format';
-import { BoltLogo, TitleBar } from '../controls';
+import { LlamaLogo, TitleBar } from '../controls';
 import { HomeView } from './HomeView';
 import { AlbumsView, GenreAlbumsView } from './AlbumsView';
 import { ArtistsView } from './ArtistsView';
@@ -367,7 +367,7 @@ export function LibraryWindow({
   return (
     <section className="window library-window" aria-label="Library">
       <TitleBar
-        icon={<BoltLogo size={18} />}
+        icon={<LlamaLogo size={18} />}
         title="LLAMADROME LIBRARY"
         subtitle={
           <span className="titlebar-server" title={auth.url}>

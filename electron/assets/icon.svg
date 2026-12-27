@@ -15,18 +15,22 @@
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.5"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#001014" flood-opacity="0.55"/>
-    </filter>
   </defs>
   <rect width="512" height="512" rx="92" fill="url(#bg)"/>
   <rect x="26" y="26" width="460" height="460" rx="72" fill="none" stroke="#72f0de" stroke-opacity="0.28" stroke-width="5"/>
-  <g filter="url(#shadow)">
-    <circle cx="256" cy="256" r="172" fill="url(#gold)" stroke="#2a1602" stroke-width="20"/>
-    <path d="M118 208 A148 148 0 0 1 306 100" fill="none" stroke="url(#shine)" stroke-width="22" stroke-linecap="round" opacity="0.65"/>
-    <path d="M300 64 L164 280 L246 280 L204 448 L366 210 L278 210 L330 64 Z"
-          fill="#10150e" stroke="#10150e" stroke-width="14" stroke-linejoin="round"/>
-    <path d="M292 92 L192 250" fill="none" stroke="#3a4a35" stroke-width="7" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="256" cy="270" r="168" fill="#001014" opacity="0.42"/>
+  <g transform="translate(256 256) scale(4) translate(-50 -48)">
+    <circle cx="50" cy="48" r="42" fill="url(#gold)" stroke="#261502" stroke-width="5"/>
+    <path d="M19 38 A34 34 0 0 1 59 14" fill="none" stroke="url(#shine)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M36 11 L32.5 29 L42 27 L47 26 L51 8 L56 27 L63 29.5 L73 34.5 L79 40 L79.5 45 L76 50 L67 51 L60.5 51.5 L58 60 L55 70 L53.5 84 L33 84 L34.5 68 L32.5 47 L33 33 Z"
+          fill="#11150e" stroke="#11150e" stroke-width="3.4" stroke-linejoin="round"/>
+    <g fill="#f6b52a">
+      <path d="M37 16 L35.4 25.3 L39.4 24 Z"/>
+      <path d="M51.7 12.8 L50.7 23.3 L54.2 24.8 Z"/>
+      <ellipse cx="62" cy="35.5" rx="2.7" ry="1.8" transform="rotate(-12 62 35.5)"/>
+    </g>
+    <path d="M66.5 47 Q71.5 45.8 76.5 46.2" fill="none" stroke="#f6b52a" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M45 53 L39 65.5 L44.5 65.5 L40 80 L51 63.5 L45.5 63.5 L49.5 53 Z" fill="#ffd24f"/>
   </g>
   <rect x="64" y="438" width="122" height="22" rx="11" fill="#081c17"/>
   <rect x="72" y="445" width="72" height="8" rx="4" fill="#86ff67"/>

@@ -8,7 +8,7 @@ import {
   type PlayerControls,
 } from '../hooks/usePlayer';
 import { cn } from '../lib/format';
-import { BoltLogo, RetroSlider, TitleBar } from './controls';
+import { LlamaLogo, RetroSlider, TitleBar } from './controls';
 
 interface EqualizerWindowProps {
   player: PlayerControls;
@@ -33,7 +33,7 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
   return (
     <section className={cn('window eq-window', !eqEnabled && 'eq-bypassed')} aria-label="Graphic equalizer">
       <TitleBar
-        icon={<BoltLogo size={18} />}
+        icon={<LlamaLogo size={18} />}
         title="LLAMADROME EQUALIZER"
         subtitle={<span className={cn('titlebar-status', eqEnabled ? 'tone-playing' : 'tone-idle')}>
           <span className={cn('led', eqEnabled && 'is-on')} aria-hidden="true" />

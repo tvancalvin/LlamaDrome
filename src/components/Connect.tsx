@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ConnectResult, PublicAuth, ServerInfo } from '../types';
-import { BoltLogo, TitleBar } from './controls';
+import { LlamaLogo, TitleBar } from './controls';
 import { cn, errorMessage } from '../lib/format';
 
 const FEATURES = [
@@ -237,7 +237,7 @@ export function ConnectScreen({ initialUrl, initialUsername, onConnected }: Conn
           <div className="poster-scanlines" aria-hidden="true" />
           <div className="poster-kicker">YOUR LIBRARY · YOUR SERVER · CLASSIC CONTROLS</div>
           <div className="poster-brand">
-            <BoltLogo size={112} className="poster-bolt" />
+            <LlamaLogo size={112} className="poster-logo" />
             <div>
               <h1 className="poster-title">LLAMADROME</h1>
               <p className="poster-edition">NAVIDROME EDITION</p>
@@ -274,7 +274,7 @@ export function ConnectScreen({ initialUrl, initialUsername, onConnected }: Conn
 
         <section className="window connect-window" aria-labelledby="connect-heading">
           <TitleBar
-            icon={<BoltLogo size={18} />}
+            icon={<LlamaLogo size={18} />}
             title="NAVIDROME CONNECTION"
             subtitle="SECURE LOGIN"
           />
@@ -377,7 +377,7 @@ export function ConnectModal({
         aria-labelledby="settings-heading"
       >
         <TitleBar
-          icon={<BoltLogo size={18} />}
+          icon={<LlamaLogo size={18} />}
           title="SERVER SETTINGS"
           subtitle="NAVIDROME"
           actions={

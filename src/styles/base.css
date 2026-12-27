@@ -146,7 +146,7 @@ select:focus-visible {
   gap: 9px;
   min-width: 0;
 }
-.topbar-bolt {
+.topbar-logo {
   display: flex;
 }
 .topbar-name {

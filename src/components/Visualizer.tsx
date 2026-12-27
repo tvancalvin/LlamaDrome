@@ -1,5 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import {
+  SPECTRUM_BAR_COUNT,
+  SPECTRUM_FFT_SIZE,
+  bandLevelFromFrequencyDb,
+  buildSpectrumBands,
+  type SpectrumBand,
+} from '../lib/spectrum';
 
 interface VisualizerProps {
   analyserRef: RefObject<AnalyserNode | null>;
@@ -7,7 +14,7 @@ interface VisualizerProps {
   className?: string;
 }
 
-const BAR_COUNT = 24;
+const BAR_COUNT = SPECTRUM_BAR_COUNT;
 const SEGMENT_HEIGHT = 3;
 const SEGMENT_GAP = 2;
 
@@ -34,17 +41,36 @@ export function Visualizer({ analyserRef, active, className }: VisualizerProps) 
     let width = 0;
     let height = 0;
     let dpr = 1;
-    let data: Uint8Array<ArrayBuffer> | null = null;
+    let barWidth = 2;
+    let segmentCount = 3;
+    let bottom = 0;
+    let data: Float32Array<ArrayBuffer> | null = null;
+    let bands: SpectrumBand[] = [];
+    let bandKey = '';
 
     const resize = () => {
       const nextWidth = Math.max(1, Math.floor(canvas.clientWidth));
       const nextHeight = Math.max(1, Math.floor(canvas.clientHeight));
-      dpr = Math.min(2, window.devicePixelRatio || 1);
-      if (nextWidth === width && nextHeight === height && canvas.width === nextWidth * dpr) return;
+      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      const nextPixelWidth = Math.max(1, Math.floor(nextWidth * nextDpr));
+      const nextPixelHeight = Math.max(1, Math.floor(nextHeight * nextDpr));
+      if (
+        nextWidth === width &&
+        nextHeight === height &&
+        nextDpr === dpr &&
+        canvas.width === nextPixelWidth &&
+        canvas.height === nextPixelHeight
+      ) {
+        return;
+      }
       width = nextWidth;
       height = nextHeight;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
+      dpr = nextDpr;
+      canvas.width = nextPixelWidth;
+      canvas.height = nextPixelHeight;
+      barWidth = Math.max(2, (width - 2 * (BAR_COUNT - 1)) / BAR_COUNT);
+      segmentCount = Math.max(3, Math.floor((height - 2) / (SEGMENT_HEIGHT + SEGMENT_GAP)));
+      bottom = height - 1;
     };
 
     const resizeObserver = new ResizeObserver(resize);
@@ -62,40 +88,34 @@ export function Visualizer({ analyserRef, active, className }: VisualizerProps) 
       const analyser = analyserRef.current;
       const levels = levelsRef.current;
       const peaks = peaksRef.current;
-      if (analyser && activeRef.current) {
-        if (!data || data.length !== analyser.frequencyBinCount) {
-          data = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      const isActive = activeRef.current;
+
+      if (analyser && isActive) {
+        const fftSize = analyser.fftSize || SPECTRUM_FFT_SIZE;
+        const sampleRate = analyser.context.sampleRate;
+        const nextKey = `${sampleRate}:${fftSize}`;
+        if (nextKey !== bandKey) {
+          bands = buildSpectrumBands(sampleRate, fftSize, BAR_COUNT);
+          bandKey = nextKey;
         }
-        analyser.getByteFrequencyData(data);
+        if (!data || data.length !== analyser.frequencyBinCount) {
+          data = new Float32Array(
+            new ArrayBuffer(analyser.frequencyBinCount * Float32Array.BYTES_PER_ELEMENT),
+          );
+        }
+        analyser.getFloatFrequencyData(data);
       }
-      const maxBin = data ? Math.min(data.length - 1, 48) : 0;
 
       const gap = 2;
-      const barWidth = Math.max(2, (width - gap * (BAR_COUNT - 1)) / BAR_COUNT);
-      const usableHeight = height - 2;
-      const segmentCount = Math.max(3, Math.floor(usableHeight / (SEGMENT_HEIGHT + SEGMENT_GAP)));
-      const bottom = height - 1;
-      const isActive = activeRef.current;
 
       for (let i = 0; i < BAR_COUNT; i += 1) {
         let target = 0;
-        if (data && isActive) {
-          const lo = Math.min(maxBin, Math.floor(Math.pow(maxBin, i / BAR_COUNT)));
-          const hi = Math.min(maxBin + 1, Math.max(lo + 1, Math.floor(Math.pow(maxBin, (i + 1) / BAR_COUNT))));
-          let sum = 0;
-          let count = 0;
-          for (let bin = lo; bin < hi; bin += 1) {
-            sum += data[bin] ?? 0;
-            count += 1;
-          }
-          const average = count > 0 ? sum / count : 0;
-          target = Math.max(0.035, Math.min(1, Math.pow(average / 255, 1.25) * 1.75));
-          // Give the low end a little more body, as a classic WinAmp analyzer does.
-          if (i < 4) target = Math.min(1, target * 1.12);
+        if (data && isActive && bands[i]) {
+          target = bandLevelFromFrequencyDb(data, bands[i]);
         }
 
         const current = levels[i];
-        levels[i] += (target - current) * (target > current ? 0.5 : 0.1);
+        levels[i] += (target - current) * (target > current ? 0.55 : 0.09);
         if (peaks[i] < levels[i]) peaks[i] = levels[i];
         else peaks[i] = Math.max(levels[i], peaks[i] - (isActive ? 0.012 : 0.03));
 

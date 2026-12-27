@@ -1,10 +1,10 @@
-import { BoltLogo } from './controls';
+import { LlamaLogo } from './controls';
 
 export function UnsupportedScreen() {
   return (
     <div className="boot-screen">
       <div className="boot-card">
-        <BoltLogo size={92} />
+        <LlamaLogo size={92} />
         <div className="boot-wordmark">LLAMADROME</div>
         <div className="boot-edition">NAVIDROME EDITION</div>
         <p>This is a desktop app. Open it with the LlamaDrome launcher, not in a web browser.</p>
@@ -17,7 +17,7 @@ export function BootSplash() {
   return (
     <div className="boot-screen boot-splash" role="status" aria-live="polite">
       <div className="boot-card">
-        <BoltLogo size={92} className="boot-bolt" />
+        <LlamaLogo size={92} className="boot-logo" />
         <div className="boot-wordmark">LLAMADROME</div>
         <div className="boot-edition">NAVIDROME EDITION</div>
         <div className="boot-loading">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EqPresetName, MusicSource, RepeatMode, Song } from '../types';
 import { clamp } from '../lib/format';
+import { SPECTRUM_FFT_SIZE } from '../lib/spectrum';
 
 export type { EqPresetName, RepeatMode } from '../types';
 
@@ -174,9 +175,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const volume = ctx.createGain();
       const panner = ctx.createStereoPanner();
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
-      analyser.smoothingTimeConstant = 0.78;
-      analyser.minDecibels = -84;
+      analyser.fftSize = SPECTRUM_FFT_SIZE;
+      analyser.smoothingTimeConstant = 0.55;
 
       mediaSource.connect(preamp);
       let cursor: AudioNode = preamp;

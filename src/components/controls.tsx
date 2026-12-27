@@ -94,19 +94,19 @@ export function SegmentDisplay({ seconds, colonBlink = false, dim = false, class
 }
 
 /* ------------------------------------------------------------------ */
-/* Retro lightning bolt logo                                           */
+/* Golden electric llama logo                                          */
 /* ------------------------------------------------------------------ */
 
-interface BoltLogoProps {
+interface LlamaLogoProps {
   size?: number;
   className?: string;
 }
 
-export function BoltLogo({ size = 58, className }: BoltLogoProps) {
+export function LlamaLogo({ size = 58, className }: LlamaLogoProps) {
   const id = useId().replace(/:/g, '');
   return (
     <svg
-      className={cn('bolt-logo', className)}
+      className={cn('llama-logo', className)}
       width={size}
       height={size}
       viewBox="0 0 100 100"
@@ -127,20 +127,28 @@ export function BoltLogo({ size = 58, className }: BoltLogoProps) {
       <circle cx="50" cy="52" r="43" fill="#020a08" opacity="0.55" />
       <circle cx="50" cy="48" r="42" fill={`url(#${id}-gold)`} stroke="#261502" strokeWidth="5" />
       <path
-        d="M22 39 A35 35 0 0 1 62 13"
+        d="M19 38 A34 34 0 0 1 59 14"
         fill="none"
         stroke={`url(#${id}-shine)`}
         strokeWidth="7"
         strokeLinecap="round"
       />
+      {/* Llama head and long neck, cut with sharp electric angles. */}
       <path
-        d="M59 10 L30 56 L47 56 L39 89 L74 42 L55 42 L66 10 Z"
+        d="M36 11 L32.5 29 L42 27 L47 26 L51 8 L56 27 L63 29.5 L73 34.5 L79 40 L79.5 45 L76 50 L67 51 L60.5 51.5 L58 60 L55 70 L53.5 84 L33 84 L34.5 68 L32.5 47 L33 33 Z"
         fill="#11150e"
         stroke="#11150e"
-        strokeWidth="3.5"
+        strokeWidth="3.4"
         strokeLinejoin="round"
       />
-      <path d="M57 18 L39 48" fill="none" stroke="#465a3f" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
+      <g fill="#f6b52a">
+        <path d="M37 16 L35.4 25.3 L39.4 24 Z" />
+        <path d="M51.7 12.8 L50.7 23.3 L54.2 24.8 Z" />
+        <ellipse cx="62" cy="35.5" rx="2.7" ry="1.8" transform="rotate(-12 62 35.5)" />
+      </g>
+      <path d="M66.5 47 Q71.5 45.8 76.5 46.2" fill="none" stroke="#f6b52a" strokeWidth="1.5" strokeLinecap="round" />
+      {/* Electric bolt in the fleece, like the classic WinAmp mark. */}
+      <path d="M45 53 L39 65.5 L44.5 65.5 L40 80 L51 63.5 L45.5 63.5 L49.5 53 Z" fill="#ffd24f" />
     </svg>
   );
 }

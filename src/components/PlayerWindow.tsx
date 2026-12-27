@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Minus, Server, Volume2, VolumeX, X } from 'lucide-react';
 import type { PlayerController, RepeatMode } from '../hooks/usePlayer';
 import { cn, formatTime, pad2 } from '../lib/format';
-import { BoltLogo, RetroSlider, SegmentDisplay, TitleBar } from './controls';
+import { LlamaLogo, RetroSlider, SegmentDisplay, TitleBar } from './controls';
 import { Visualizer } from './Visualizer';
 
 interface PlayerWindowProps {
@@ -185,7 +185,7 @@ export function PlayerWindow({
   return (
     <section className="window player-window" aria-label="LlamaDrome player">
       <TitleBar
-        icon={<BoltLogo size={18} />}
+        icon={<LlamaLogo size={18} />}
         title="LLAMADROME"
         subtitle={subtitle}
         actions={
@@ -248,7 +248,7 @@ export function PlayerWindow({
               </div>
             </div>
 
-            <BoltLogo size={60} className="lcd-bolt" />
+            <LlamaLogo size={60} className="lcd-logo" />
           </div>
         </div>
 

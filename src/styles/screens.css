@@ -77,7 +77,7 @@
   gap: 15px;
   margin-bottom: 15px;
 }
-.poster-bolt {
+.poster-logo {
   flex: none;
   filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.45));
 }
@@ -464,7 +464,7 @@
   border-top-color: #3e7c7c;
   box-shadow: 0 10px 0 rgba(0, 0, 0, 0.25), 0 20px 40px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(127, 241, 212, 0.06);
 }
-.boot-bolt {
+.boot-logo {
   animation: bootPulse 1.8s ease-in-out infinite;
 }
 @keyframes bootPulse {

@@ -4,7 +4,7 @@ import { formatCount } from '../lib/format';
 import { useRemotePlayer } from '../hooks/useRemotePlayer';
 import { useForwardedShortcuts } from '../hooks/useForwardedShortcuts';
 import { useToast } from '../hooks/useToast';
-import { BoltLogo, TitleBar } from '../components/controls';
+import { LlamaLogo, TitleBar } from '../components/controls';
 import { PlaylistView } from '../components/library/PlaylistView';
 import { ToastBanner } from '../components/ToastBanner';
 
@@ -20,7 +20,7 @@ export function PlaylistApp({ bridge }: { bridge: ElectronBridge }) {
     <div className="solo-window">
       <section className="window playlist-window" aria-label="Playlist">
         <TitleBar
-          icon={<BoltLogo size={18} />}
+          icon={<LlamaLogo size={18} />}
           title="LLAMADROME PLAYLIST"
           subtitle={
             <span className="titlebar-status tone-playing">

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Server } from 'lucide-react';
 import type { PublicAuth, ServerInfo, WindowAction } from '../types';
-import { BoltLogo } from './controls';
+import { LlamaLogo } from './controls';
 import { cn } from '../lib/format';
 
 interface TopBarProps {
@@ -59,8 +59,8 @@ export function TopBar({ auth, serverInfo, onOpenSettings }: TopBarProps) {
   return (
     <header className="topbar">
       <div className="topbar-brand">
-        <span className="topbar-bolt">
-          <BoltLogo size={26} />
+        <span className="topbar-logo">
+          <LlamaLogo size={26} />
         </span>
         <span className="topbar-name">LLAMADROME</span>
         <span className="topbar-edition">NAVIDROME EDITION</span>
