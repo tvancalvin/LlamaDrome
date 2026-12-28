@@ -46,9 +46,13 @@ const ALLOWED_ENDPOINTS = new Set([
 ]);
 const AUX_ROLES = ['library', 'playlist', 'equalizer'];
 const PLAYER_COMPACT_WIDTH = 392;
-const PLAYER_COMPACT_HEIGHT = 288;
+const PLAYER_COMPACT_HEIGHT = 258;
 const EQUALIZER_WIDTH = 392;
-const EQUALIZER_HEIGHT = 248;
+const EQUALIZER_HEIGHT = 228;
+const FIXED_WINDOW_SIZES = {
+  player: { width: PLAYER_COMPACT_WIDTH, height: PLAYER_COMPACT_HEIGHT },
+  equalizer: { width: EQUALIZER_WIDTH, height: EQUALIZER_HEIGHT },
+};
 const CONNECT_MIN_WIDTH = 940;
 const CONNECT_MIN_HEIGHT = 600;
 const LIBRARY_MIN_WIDTH = 820;
@@ -874,8 +878,12 @@ function defaultLayout(area) {
 function resolveRoleBounds(role) {
   const fallback = defaultLayout(primaryWorkArea())[role];
   const saved = windowStates[role];
-  if (role === 'player') return clampSavedBounds(saved, fallback, PLAYER_COMPACT_WIDTH, PLAYER_COMPACT_HEIGHT);
-  if (role === 'equalizer') return clampSavedBounds(saved, fallback, EQUALIZER_WIDTH, EQUALIZER_HEIGHT);
+  /* The Player and Equalizer keep their saved position and width, but always use the current tight height. */
+  const fixedSize = FIXED_WINDOW_SIZES[role];
+  if (fixedSize) {
+    const fixed = saved ? { ...saved, height: fixedSize.height } : null;
+    return clampSavedBounds(fixed, fallback, fixedSize.width, fixedSize.height);
+  }
   if (role === 'library') return clampSavedBounds(saved, fallback, LIBRARY_MIN_WIDTH, LIBRARY_MIN_HEIGHT);
   return clampSavedBounds(saved, fallback, PLAYLIST_MIN_WIDTH, PLAYLIST_MIN_HEIGHT);
 }

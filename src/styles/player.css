@@ -15,10 +15,11 @@
 /* Recessed black LCD tray with two display panes, like the classic skin. */
 .lcd-panel {
   display: grid;
-  flex: 1;
+  flex: none;
   grid-template-columns: 136px minmax(0, 1fr);
   gap: 5px;
-  min-height: 0;
+  /* Fixed 108px LCD tray + controls fill the 258px Player height in electron/main.cjs. */
+  height: 108px;
   padding: 4px;
   background: linear-gradient(180deg, #23233e 0%, #1a1a30 100%);
   border: 1px solid #06060c;
@@ -526,7 +527,6 @@
 }
 .solo-window .eq-window .eq-body {
   flex: 1;
-  justify-content: space-between;
 }
 .eq-body {
   display: flex;
@@ -711,9 +711,10 @@
 }
 .eq-slider {
   width: 100%;
-  height: 116px;
 }
 .eq-slider.vertical {
+  /* 98px slider keeps the Equalizer at the 228px height set in electron/main.cjs. */
+  height: 98px;
   padding: 6px 0;
 }
 .eq-slider .slider-track {
