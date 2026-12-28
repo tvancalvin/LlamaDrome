@@ -34,6 +34,7 @@ interface PlayerSettings {
   preset: EqPresetName | 'Custom';
   playlistOpen: boolean;
   libraryOpen: boolean;
+  visualizerOpen: boolean;
 }
 
 const SETTINGS_KEY = 'winamp.player.settings.v1';
@@ -51,6 +52,7 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   preset: 'Flat',
   playlistOpen: true,
   libraryOpen: true,
+  visualizerOpen: false,
 };
 
 function loadSettings(): PlayerSettings {
@@ -79,6 +81,7 @@ function loadSettings(): PlayerSettings {
       preset,
       playlistOpen: stored.playlistOpen !== false,
       libraryOpen: stored.libraryOpen !== false,
+      visualizerOpen: Boolean(stored.visualizerOpen),
     };
   } catch {
     return { ...DEFAULT_SETTINGS, eqGains: DEFAULT_SETTINGS.eqGains.slice() };
@@ -89,6 +92,11 @@ function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
+interface StereoAnalysers {
+  left: AnalyserNode;
+  right: AnalyserNode;
+}
+
 interface AudioGraph {
   ctx: AudioContext;
   source: MediaElementAudioSourceNode;
@@ -97,6 +105,7 @@ interface AudioGraph {
   volume: GainNode;
   panner: StereoPannerNode;
   analyser: AnalyserNode;
+  stereo: StereoAnalysers;
 }
 
 export function usePlayer(source: MusicSource, sessionKey: string) {
@@ -106,6 +115,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const stereoRef = useRef<StereoAnalysers | null>(null);
   const graphRef = useRef<AudioGraph | null>(null);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -153,6 +163,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     if (!audio) return null;
     if (graphRef.current) {
       const ctx = graphRef.current.ctx;
+      stereoRef.current = graphRef.current.stereo;
       if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
       return graphRef.current;
     }
@@ -178,6 +189,15 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       analyser.fftSize = SPECTRUM_FFT_SIZE;
       analyser.smoothingTimeConstant = 0.55;
 
+      /* Split the post-panner signal only to measure left and right levels. */
+      const splitter = ctx.createChannelSplitter(2);
+      const leftAnalyser = ctx.createAnalyser();
+      const rightAnalyser = ctx.createAnalyser();
+      leftAnalyser.fftSize = 1024;
+      rightAnalyser.fftSize = 1024;
+      const monitorSink = ctx.createGain();
+      monitorSink.gain.value = 0;
+
       mediaSource.connect(preamp);
       let cursor: AudioNode = preamp;
       for (const filter of filters) {
@@ -188,9 +208,17 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       volume.connect(panner);
       panner.connect(analyser);
       analyser.connect(ctx.destination);
+      panner.connect(splitter);
+      splitter.connect(leftAnalyser, 0);
+      splitter.connect(rightAnalyser, 1);
+      leftAnalyser.connect(monitorSink);
+      rightAnalyser.connect(monitorSink);
+      monitorSink.connect(ctx.destination);
 
-      graphRef.current = { ctx, source: mediaSource, preamp, filters, volume, panner, analyser };
+      const stereo: StereoAnalysers = { left: leftAnalyser, right: rightAnalyser };
+      graphRef.current = { ctx, source: mediaSource, preamp, filters, volume, panner, analyser, stereo };
       analyserRef.current = analyser;
+      stereoRef.current = stereo;
       applyGraph();
       if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
       return graphRef.current;
@@ -619,6 +647,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setSettings((s) => ({ ...s, libraryOpen: value }));
   }, []);
 
+  const setVisualizerOpen = useCallback((value: boolean) => {
+    setSettings((s) => ({ ...s, visualizerOpen: value }));
+  }, []);
+
   const setEqGain = useCallback((bandIndex: number, value: number) => {
     setSettings((s) => {
       const eqGains = s.eqGains.slice();
@@ -772,6 +804,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   return {
     audioRef,
     analyserRef,
+    stereoRef,
     queue,
     index,
     currentSong,
@@ -792,6 +825,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     preset: settings.preset,
     playlistOpen: settings.playlistOpen,
     libraryOpen: settings.libraryOpen,
+    visualizerOpen: settings.visualizerOpen,
     playSongs,
     playAt,
     addToQueue,
@@ -816,8 +850,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     resetEq,
     setPlaylistOpen,
     setLibraryOpen,
+    setVisualizerOpen,
   };
 }
 
 export type PlayerController = ReturnType<typeof usePlayer>;
-export type PlayerControls = Omit<PlayerController, 'audioRef' | 'analyserRef'>;
+export type PlayerControls = Omit<PlayerController, 'audioRef' | 'analyserRef' | 'stereoRef'>;

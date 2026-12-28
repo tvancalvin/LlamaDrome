@@ -44,7 +44,7 @@ const ALLOWED_ENDPOINTS = new Set([
   'unstar',
   'scrobble',
 ]);
-const AUX_ROLES = ['library', 'playlist', 'equalizer'];
+const AUX_ROLES = ['library', 'playlist', 'equalizer', 'visualizer'];
 const PLAYER_COMPACT_WIDTH = 392;
 const PLAYER_COMPACT_HEIGHT = 258;
 const EQUALIZER_WIDTH = 392;
@@ -60,10 +60,15 @@ const LIBRARY_MIN_HEIGHT = 430;
 const PLAYLIST_MIN_WIDTH = 560;
 const PLAYLIST_MIN_HEIGHT = 250;
 const DEFAULT_PLAYLIST_WIDTH = 760;
+const VISUALIZER_MIN_WIDTH = 480;
+const VISUALIZER_MIN_HEIGHT = 320;
+const VISUALIZER_DEFAULT_WIDTH = 780;
+const VISUALIZER_DEFAULT_HEIGHT = 480;
 const AUX_CLOSE_COMMANDS = {
   library: { type: 'setLibraryOpen', value: false },
   playlist: { type: 'setPlaylistOpen', value: false },
   equalizer: { type: 'setEqOpen', value: false },
+  visualizer: { type: 'setVisualizerOpen', value: false },
 };
 const PLAYER_COMMAND_TYPES = new Set([
   'playSongs',
@@ -95,6 +100,7 @@ const PLAYER_COMMAND_TYPES = new Set([
   'resetEq',
   'setPlaylistOpen',
   'setLibraryOpen',
+  'setVisualizerOpen',
 ]);
 
 let mainWindow = null;
@@ -106,7 +112,7 @@ let savedOnDisk = false;
 let desktopMode = false;
 let quitting = false;
 let lastPlayerState = null;
-let auxWindows = { library: null, playlist: null, equalizer: null };
+let auxWindows = { library: null, playlist: null, equalizer: null, visualizer: null };
 let windowStates = {};
 let windowSaveTimer = null;
 let pendingFocusRole = null;
@@ -656,6 +662,14 @@ function registerIpc() {
     forwardPlayerCommand(command);
   });
 
+  ipcMain.on('winamp:visualizer-frame', (event, frame) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return;
+    const win = auxWindows.visualizer;
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    if (!frame || typeof frame !== 'object' || !Array.isArray(frame.bands) || !Array.isArray(frame.wave)) return;
+    win.webContents.send('winamp:visualizer-frame', frame);
+  });
+
   ipcMain.handle('winamp:get-player-state', async () => ({ state: lastPlayerState }));
 
   ipcMain.on('winamp:focus-window', (_event, role) => {
@@ -772,7 +786,9 @@ function persistWindowStates() {
     const states = { ...windowStates };
     for (const role of AUX_ROLES) {
       const win = auxWindows[role];
-      if (win && !win.isDestroyed()) states[role] = win.getNormalBounds();
+      if (!win || win.isDestroyed()) continue;
+      const bounds = windowBoundsForState(role, win);
+      if (bounds) states[role] = bounds;
     }
     if (mainWindow && !mainWindow.isDestroyed() && desktopMode) states.player = mainWindow.getNormalBounds();
     windowStates = states;
@@ -791,10 +807,33 @@ function scheduleSaveWindowStates() {
   }, 350);
 }
 
+const visualizerRequestedBounds = new WeakMap();
+const visualizerBoundsOffsets = new WeakMap();
+
+/*
+ * On X11, a new frameless window maps slightly larger and shifted from the
+ * requested bounds. Store the requested (logical) bounds for the visualizer so
+ * each start reproduces the same on-screen size and position.
+ */
+function windowBoundsForState(role, win) {
+  const actual = win.getNormalBounds();
+  if (role !== 'visualizer') return actual;
+  const offset = visualizerBoundsOffsets.get(win);
+  if (!offset) return null;
+  return {
+    x: Math.round(actual.x - offset.x),
+    y: Math.round(actual.y - offset.y),
+    width: Math.max(1, Math.round(actual.width - offset.width)),
+    height: Math.max(1, Math.round(actual.height - offset.height)),
+  };
+}
+
 function rememberWindowBounds(role, win) {
   if (!win || win.isDestroyed()) return;
   if (role === 'player' && !desktopMode) return;
-  windowStates[role] = win.getNormalBounds();
+  const bounds = windowBoundsForState(role, win);
+  if (!bounds) return;
+  windowStates[role] = bounds;
   scheduleSaveWindowStates();
 }
 
@@ -872,7 +911,15 @@ function defaultLayout(area) {
     width: Math.min(DEFAULT_PLAYLIST_WIDTH, library.width),
     height: playlistHeight,
   };
-  return { player, equalizer, library, playlist };
+  const visualizerWidth = Math.min(VISUALIZER_DEFAULT_WIDTH, Math.max(VISUALIZER_MIN_WIDTH, area.width - margin * 2));
+  const visualizerHeight = Math.min(VISUALIZER_DEFAULT_HEIGHT, Math.max(VISUALIZER_MIN_HEIGHT, area.height - margin * 2));
+  const visualizer = {
+    x: Math.round(area.x + Math.max(0, (area.width - visualizerWidth) / 2)),
+    y: Math.round(area.y + Math.max(0, (area.height - visualizerHeight) / 2)),
+    width: Math.round(visualizerWidth),
+    height: Math.round(visualizerHeight),
+  };
+  return { player, equalizer, library, playlist, visualizer };
 }
 
 function resolveRoleBounds(role) {
@@ -885,6 +932,7 @@ function resolveRoleBounds(role) {
     return clampSavedBounds(fixed, fallback, fixedSize.width, fixedSize.height);
   }
   if (role === 'library') return clampSavedBounds(saved, fallback, LIBRARY_MIN_WIDTH, LIBRARY_MIN_HEIGHT);
+  if (role === 'visualizer') return clampSavedBounds(saved, fallback, VISUALIZER_MIN_WIDTH, VISUALIZER_MIN_HEIGHT);
   return clampSavedBounds(saved, fallback, PLAYLIST_MIN_WIDTH, PLAYLIST_MIN_HEIGHT);
 }
 
@@ -943,6 +991,7 @@ function roleFlag(role) {
   if (!lastPlayerState) return false;
   if (role === 'library') return lastPlayerState.libraryOpen !== false;
   if (role === 'playlist') return lastPlayerState.playlistOpen !== false;
+  if (role === 'visualizer') return lastPlayerState.visualizerOpen === true;
   return lastPlayerState.eqOpen !== false;
 }
 
@@ -954,7 +1003,7 @@ function forwardPlayerCommand(command) {
 
 function broadcastAuth() {
   const payload = { auth: publicAuth(currentAuth), info: currentServerInfo };
-  for (const win of [mainWindow, auxWindows.library, auxWindows.playlist, auxWindows.equalizer]) {
+  for (const win of [mainWindow, auxWindows.library, auxWindows.playlist, auxWindows.equalizer, auxWindows.visualizer]) {
     if (win && !win.isDestroyed()) win.webContents.send('winamp:auth-changed', payload);
   }
 }
@@ -963,22 +1012,30 @@ function createAuxWindow(role) {
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   const bounds = resolveRoleBounds(role);
   const fixed = role === 'equalizer';
+  const titles = { library: 'Library', playlist: 'Playlist', equalizer: 'Equalizer', visualizer: 'Visualizer' };
+  const minWidth =
+    role === 'library' ? LIBRARY_MIN_WIDTH : role === 'playlist' ? PLAYLIST_MIN_WIDTH : role === 'visualizer' ? VISUALIZER_MIN_WIDTH : EQUALIZER_WIDTH;
+  const minHeight =
+    role === 'library' ? LIBRARY_MIN_HEIGHT : role === 'playlist' ? PLAYLIST_MIN_HEIGHT : role === 'visualizer' ? VISUALIZER_MIN_HEIGHT : EQUALIZER_HEIGHT;
+  const backgroundColor =
+    role === 'library' ? '#171728' : role === 'visualizer' ? '#040407' : role === 'playlist' ? '#050508' : '#343457';
   const win = new BrowserWindow({
     ...bounds,
-    minWidth: role === 'library' ? LIBRARY_MIN_WIDTH : role === 'playlist' ? PLAYLIST_MIN_WIDTH : EQUALIZER_WIDTH,
-    minHeight: role === 'library' ? LIBRARY_MIN_HEIGHT : role === 'playlist' ? PLAYLIST_MIN_HEIGHT : EQUALIZER_HEIGHT,
+    minWidth,
+    minHeight,
     show: false,
     frame: false,
     resizable: !fixed,
     maximizable: role === 'library',
     fullscreenable: false,
-    backgroundColor: role === 'library' ? '#171728' : role === 'playlist' ? '#050508' : '#343457',
-    title: `${APP_NAME} - ${role === 'library' ? 'Library' : role === 'playlist' ? 'Playlist' : 'Equalizer'}`,
+    backgroundColor,
+    title: `${APP_NAME} - ${titles[role]}`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: webPreferences(),
   });
 
   auxWindows[role] = win;
+  if (role === 'visualizer') visualizerRequestedBounds.set(win, { ...bounds });
   attachWindowSecurity(win);
   attachWindowTracking(role, win);
   win.once('ready-to-show', () => {
@@ -991,6 +1048,21 @@ function createAuxWindow(role) {
       } else {
         win.showInactive();
       }
+      if (role === 'visualizer') {
+        setTimeout(() => {
+          if (win.isDestroyed() || visualizerBoundsOffsets.has(win)) return;
+          const requested = visualizerRequestedBounds.get(win);
+          if (!requested) return;
+          const actual = win.getBounds();
+          visualizerBoundsOffsets.set(win, {
+            x: actual.x - requested.x,
+            y: actual.y - requested.y,
+            width: actual.width - requested.width,
+            height: actual.height - requested.height,
+          });
+          rememberWindowBounds(role, win);
+        }, 300);
+      }
     }
   });
   win.on('closed', () => {
@@ -999,7 +1071,7 @@ function createAuxWindow(role) {
   win.on('close', (event) => {
     if (quitting) return;
     event.preventDefault();
-    win.hide();
+    if (!win.isDestroyed()) win.hide();
     const command = AUX_CLOSE_COMMANDS[role];
     if (command) forwardPlayerCommand(command);
   });
@@ -1091,7 +1163,8 @@ function createPlayerWindow() {
     backgroundColor: desktopMode ? '#343457' : '#171728',
     title: `${APP_NAME} - Player`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    webPreferences: webPreferences(),
+    /* Keep the visualizer feed moving when the Player is covered or minimized. */
+    webPreferences: { ...webPreferences(), backgroundThrottling: false },
   });
 
   attachWindowSecurity(mainWindow);

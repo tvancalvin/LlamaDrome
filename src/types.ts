@@ -111,7 +111,7 @@ export interface MusicSource {
 /* ------------------------------------------------------------------ */
 
 export type WindowAction = 'minimize' | 'maximize' | 'close';
-export type AuxWindowRole = 'library' | 'playlist' | 'equalizer';
+export type AuxWindowRole = 'library' | 'playlist' | 'equalizer' | 'visualizer';
 export type WindowRole = 'player' | AuxWindowRole;
 
 export interface ConnectInput {
@@ -174,7 +174,16 @@ export interface PlayerSnapshot {
   preset: EqPresetName | 'Custom';
   playlistOpen: boolean;
   libraryOpen: boolean;
+  visualizerOpen: boolean;
 }
+
+export type VisualizerFrame = {
+  bands: number[];
+  wave: number[];
+  left: number;
+  right: number;
+  active: boolean;
+};
 
 export type PlayerStateMessage =
   | { kind: 'full'; state: PlayerSnapshot }
@@ -209,7 +218,8 @@ export type PlayerCommand =
   | { type: 'applyPreset'; name: EqPresetName }
   | { type: 'resetEq' }
   | { type: 'setPlaylistOpen'; value: boolean }
-  | { type: 'setLibraryOpen'; value: boolean };
+  | { type: 'setLibraryOpen'; value: boolean }
+  | { type: 'setVisualizerOpen'; value: boolean };
 
 export interface AuthChangedPayload {
   auth: PublicAuth | null;
@@ -234,4 +244,6 @@ export interface ElectronBridge {
   onPlayerState(callback: (message: PlayerStateMessage) => void): () => void;
   sendPlayerCommand(command: PlayerCommand): void;
   onPlayerCommand(callback: (command: PlayerCommand) => void): () => void;
+  publishVisualizerFrame(frame: VisualizerFrame): void;
+  onVisualizerFrame(callback: (frame: VisualizerFrame) => void): () => void;
 }

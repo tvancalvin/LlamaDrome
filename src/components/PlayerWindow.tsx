@@ -141,6 +141,7 @@ export function PlayerWindow({
     eqOpen,
     playlistOpen,
     libraryOpen,
+    visualizerOpen,
   } = player;
 
   const totalSeconds = duration > 0 ? duration : currentSong?.duration ?? 0;
@@ -440,6 +441,16 @@ export function PlayerWindow({
             >
               <span className={cn('led', libraryOpen && 'is-on')} aria-hidden="true" />
               LIB
+            </button>
+            <button
+              type="button"
+              className={cn('lcd-btn', visualizerOpen && 'is-open', visualizerOpen && 'is-on')}
+              onClick={() => player.setVisualizerOpen(!visualizerOpen)}
+              aria-pressed={visualizerOpen}
+              title={visualizerOpen ? 'Hide visualizer window' : 'Show visualizer window'}
+            >
+              <span className={cn('led', visualizerOpen && 'is-on')} aria-hidden="true" />
+              VIZ
             </button>
           </div>
         </div>

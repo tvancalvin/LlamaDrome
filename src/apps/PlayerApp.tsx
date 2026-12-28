@@ -5,6 +5,7 @@ import { cn, errorMessage, shuffleCopy } from '../lib/format';
 import { useAuthSession } from '../hooks/useAuthSession';
 import { usePlayer } from '../hooks/usePlayer';
 import { usePlayerHost } from '../hooks/usePlayerHost';
+import { useVisualizerFeed } from '../hooks/useVisualizerFeed';
 import { useToast } from '../hooks/useToast';
 import { TopBar } from '../components/TopBar';
 import { ConnectModal, ConnectScreen } from '../components/Connect';
@@ -21,6 +22,7 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   const sessionKey = auth ? `${auth.url}|${auth.username}` : '';
   const player = usePlayer(client, sessionKey);
   usePlayerHost(player, bridge, Boolean(auth));
+  useVisualizerFeed(player, bridge, Boolean(auth) && player.visualizerOpen);
 
   const handleConnected = useCallback(
     ({ auth: nextAuth, info }: { auth: PublicAuth; info: ServerInfo }) => {
@@ -79,7 +81,7 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
     void loadRandomMix(true);
   }, [loadRandomMix]);
 
-  /* Commands from the library, playlist and equalizer windows. */
+  /* Commands from the auxiliary windows. */
   const playerRef = useRef(player);
   playerRef.current = player;
   const authRef = useRef(auth);
@@ -182,6 +184,9 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
           break;
         case 'setLibraryOpen':
           p.setLibraryOpen(command.value);
+          break;
+        case 'setVisualizerOpen':
+          p.setVisualizerOpen(command.value);
           break;
         default:
           break;

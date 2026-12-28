@@ -35,4 +35,6 @@ contextBridge.exposeInMainWorld('winamp', {
   onPlayerState: (callback) => subscribe('winamp:player-state', callback),
   sendPlayerCommand: (command) => ipcRenderer.send('winamp:player-command', command),
   onPlayerCommand: (callback) => subscribe('winamp:player-command', callback),
+  publishVisualizerFrame: (frame) => ipcRenderer.send('winamp:visualizer-frame', frame),
+  onVisualizerFrame: (callback) => subscribe('winamp:visualizer-frame', callback),
 });

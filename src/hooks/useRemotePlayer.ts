@@ -23,6 +23,7 @@ const EMPTY_SNAPSHOT: PlayerSnapshot = {
   preset: 'Flat',
   playlistOpen: true,
   libraryOpen: true,
+  visualizerOpen: false,
 };
 
 /* Keep the same queue array when only playback metadata changed, so selections in the playlist window stay put. */
@@ -36,7 +37,7 @@ function sameQueue(a: Song[], b: Song[]): boolean {
 }
 
 /*
- * A player controller for the library, playlist and equalizer windows.
+ * A player controller for the library, playlist, equalizer and visualizer windows.
  * It mirrors state from the player window and sends actions back to it.
  */
 export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
@@ -257,6 +258,14 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     [send, update],
   );
 
+  const setVisualizerOpen = useCallback(
+    (value: boolean) => {
+      update((previous) => ({ ...previous, visualizerOpen: value }));
+      send({ type: 'setVisualizerOpen', value });
+    },
+    [send, update],
+  );
+
   const state = snapshot ?? EMPTY_SNAPSHOT;
   const currentSong =
     state.index >= 0 && state.index < state.queue.length ? state.queue[state.index] : null;
@@ -282,6 +291,7 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     preset: state.preset,
     playlistOpen: state.playlistOpen,
     libraryOpen: state.libraryOpen,
+    visualizerOpen: state.visualizerOpen,
     playSongs,
     playAt,
     addToQueue,
@@ -306,5 +316,6 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     resetEq,
     setPlaylistOpen,
     setLibraryOpen,
+    setVisualizerOpen,
   };
 }

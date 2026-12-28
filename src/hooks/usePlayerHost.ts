@@ -31,6 +31,7 @@ export function usePlayerHost(player: PlayerController, bridge: ElectronBridge, 
       preset: player.preset,
       playlistOpen: player.playlistOpen,
       libraryOpen: player.libraryOpen,
+      visualizerOpen: player.visualizerOpen,
     };
     fullSentRef.current = true;
     bridge.publishPlayerState({ kind: 'full', state: snapshot });
@@ -54,6 +55,7 @@ export function usePlayerHost(player: PlayerController, bridge: ElectronBridge, 
     player.preset,
     player.playlistOpen,
     player.libraryOpen,
+    player.visualizerOpen,
   ]);
 
   useEffect(() => {

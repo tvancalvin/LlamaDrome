@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ElectronBridge } from '../types';
 import type { PlayerControls } from './usePlayer';
 
-/* Let the classic keyboard shortcuts work from the library, playlist and equalizer windows too. */
+/* Let the classic keyboard shortcuts work from the auxiliary windows too. */
 export function useForwardedShortcuts(bridge: ElectronBridge, player: PlayerControls, enabled: boolean) {
   const playerRef = useRef(player);
   playerRef.current = player;
