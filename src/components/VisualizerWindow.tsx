@@ -9,6 +9,7 @@ import {
   type VisualizerMode,
 } from '../lib/visualizer';
 import { LlamaLogo, TitleBar } from './controls';
+import { CoverImage } from './CoverImage';
 import { VisualizerCanvas } from './visualizer/VisualizerCanvas';
 
 interface VisualizerWindowProps {
@@ -77,6 +78,11 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
   const subtitle = track
     ? `${track.artist}${total > 0 ? ` · ${formatTime(elapsed)} / ${formatTime(total)}` : ''}`
     : 'Press play in the Player or Library to start the show';
+  const coverId = track ? track.coverArt ?? track.albumId ?? track.id : undefined;
+  const coverSrc =
+    coverId && bridge.mediaBase
+      ? `${bridge.mediaBase}/cover?id=${encodeURIComponent(coverId)}&size=160`
+      : undefined;
 
   return (
     <div className="solo-window visualizer-solo">
@@ -104,6 +110,15 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
           <div className="visualizer-overlay">
             <div className="viz-top">
               <div className="viz-now">
+                {track && (
+                  <CoverImage
+                    src={coverSrc}
+                    alt={`${track.album || track.title} cover art`}
+                    seed={track.albumId ?? track.album ?? track.id}
+                    className="viz-now-cover"
+                    loading="eager"
+                  />
+                )}
                 <span
                   className={cn('led', player.isPlaying && !player.buffering && 'is-on')}
                   aria-hidden="true"
