@@ -29,7 +29,7 @@ These screenshots use a demo library and a local demo server.
 - The queue and current playback position are saved on this computer and restored paused after a restart.
 - 10-band graphic equalizer with presets, preamp, and enable toggle.
 - Playlist window with queue controls and track playback. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
-- Visualizer window with a spectrum analyzer, oscilloscope, peak meter, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. It has its own resizable window.
+- Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. It has its own resizable window.
 - Five independent windows that remember their size and position.
 - Saved login using a salted Subsonic token. The password is never stored, and the token uses the operating system's secure storage when available.
 - Classic WinAmp keyboard shortcuts that work from every window.

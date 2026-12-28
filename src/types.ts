@@ -227,8 +227,12 @@ export interface PlayerSnapshot {
 export type VisualizerFrame = {
   bands: number[];
   wave: number[];
+  /** Peak level for each channel, mapped from -42 dB to 0 dB. */
   left: number;
   right: number;
+  /** RMS level for each channel, mapped from -42 dB to 0 dB. */
+  leftRms: number;
+  rightRms: number;
   active: boolean;
 };
 

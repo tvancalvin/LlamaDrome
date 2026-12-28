@@ -28,7 +28,7 @@ export function VisualizerCanvas({ mode, frameRef }: VisualizerCanvasProps) {
     const renderer =
       info.kind === 'webgl' && (mode === 'plasma' || mode === 'tunnel' || mode === 'milk')
         ? createWebGLRenderer(canvas, mode)
-        : create2DRenderer(canvas, mode === 'oscilloscope' || mode === 'peak' ? mode : 'spectrum');
+        : create2DRenderer(canvas, mode === 'oscilloscope' || mode === 'vu' ? mode : 'spectrum');
 
     if (!renderer) {
       setError('This WebGL mode is not available on this display. Pick another mode.');

@@ -22,7 +22,11 @@ const MODE_STORAGE_KEY = 'winamp.visualizer.mode.v1';
 function loadVisualizerMode(): VisualizerMode {
   try {
     const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
-    if (stored && VISUALIZER_MODES.some((item) => item.id === stored)) return stored as VisualizerMode;
+    /* The old PEAK mode became the analog VU meter. */
+    const normalized = stored === 'peak' ? 'vu' : stored;
+    if (normalized && VISUALIZER_MODES.some((item) => item.id === normalized)) {
+      return normalized as VisualizerMode;
+    }
   } catch {
     /* saved mode is optional */
   }

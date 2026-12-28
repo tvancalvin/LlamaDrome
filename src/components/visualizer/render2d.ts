@@ -2,36 +2,12 @@ import type { VisualizerFrame } from '../../types';
 import type { VisualizerDynamics, VisualizerRenderer } from '../../lib/visualizer';
 import { VIS_WAVE_POINTS } from '../../lib/visualizer';
 import { clamp } from '../../lib/format';
+import { plotMargins, syncCanvas } from './canvas2d';
+import { createVuMeterRenderer } from './renderVu';
 
-export type Renderer2DMode = 'spectrum' | 'oscilloscope' | 'peak';
+export type Renderer2DMode = 'spectrum' | 'oscilloscope' | 'vu';
 
-const UI_FONT = '"Pixelify Sans", "Trebuchet MS", sans-serif';
-const MONO_FONT = '"VT323", "Courier New", monospace';
 const SEGMENTS = 36;
-
-function syncCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-  const width = Math.max(1, canvas.clientWidth);
-  const height = Math.max(1, canvas.clientHeight);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const pixelWidth = Math.max(1, Math.round(width * dpr));
-  const pixelHeight = Math.max(1, Math.round(height * dpr));
-  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-    canvas.width = pixelWidth;
-    canvas.height = pixelHeight;
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { width, height };
-}
-
-/* Leave room for the now-playing badge at the top and the mode bar at the bottom. */
-function plotMargins(width: number, height: number) {
-  const side = Math.max(16, Math.min(34, width * 0.035));
-  const top = Math.max(56, Math.min(92, height * 0.105));
-  const bottom = Math.max(62, Math.min(92, height * 0.12));
-  const plotW = Math.max(1, width - side * 2);
-  const plotH = Math.max(1, height - top - bottom);
-  return { side, top, bottom, plotW, plotH };
-}
 
 function spectrumColor(fraction: number): string {
   if (fraction > 0.9) return '#ff453a';
@@ -44,20 +20,6 @@ function spectrumDimColor(fraction: number): string {
   if (fraction > 0.9) return 'rgba(126, 38, 32, 0.26)';
   if (fraction > 0.78) return 'rgba(126, 85, 30, 0.24)';
   if (fraction > 0.58) return 'rgba(118, 114, 34, 0.22)';
-  return 'rgba(32, 108, 42, 0.24)';
-}
-
-function peakColor(fraction: number): string {
-  if (fraction > 0.95) return '#ff453a';
-  if (fraction > 0.87) return '#ff9d34';
-  if (fraction > 0.70) return '#f2ee3a';
-  return '#39ff3e';
-}
-
-function peakDimColor(fraction: number): string {
-  if (fraction > 0.95) return 'rgba(126, 38, 32, 0.28)';
-  if (fraction > 0.87) return 'rgba(126, 78, 30, 0.24)';
-  if (fraction > 0.70) return 'rgba(118, 114, 34, 0.22)';
   return 'rgba(32, 108, 42, 0.24)';
 }
 
@@ -267,160 +229,10 @@ function createOscilloscopeRenderer(canvas: HTMLCanvasElement, ctx: CanvasRender
   return { draw, dispose: () => undefined };
 }
 
-function createPeakMeterRenderer(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): VisualizerRenderer {
-  const palette = buildPalette(peakColor, peakDimColor);
-  let leftLevel = 0;
-  let rightLevel = 0;
-  let leftPeak = 0;
-  let rightPeak = 0;
-  let clipHold = 0;
-
-  const dbText = (level: number): string => (level <= 0.004 ? '-INF' : ((level - 1) * 42).toFixed(1));
-  const readoutColor = (level: number): string =>
-    level >= 0.95
-      ? '#ff5a45'
-      : level >= 0.87
-        ? '#ff9d34'
-        : level >= 0.7
-          ? '#f2ee3a'
-          : level > 0.004
-            ? '#6bff6b'
-            : 'rgba(57, 255, 62, 0.42)';
-
-  const draw = (frame: VisualizerFrame, _dynamics: VisualizerDynamics, _time: number, dt: number) => {
-    const { width, height } = syncCanvas(canvas, ctx);
-    ctx.fillStyle = '#020605';
-    ctx.fillRect(0, 0, width, height);
-
-    const plot = plotMargins(width, height);
-    const centerX = width / 2;
-    const bg = ctx.createRadialGradient(
-      centerX,
-      plot.top + plot.plotH * 0.45,
-      0,
-      centerX,
-      plot.top + plot.plotH * 0.45,
-      Math.max(width, height) * 0.62,
-    );
-    bg.addColorStop(0, 'rgba(15, 34, 21, 0.36)');
-    bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-
-    const targetLeft = frame.active && Number.isFinite(frame.left) ? clamp(frame.left, 0, 1) : 0;
-    const targetRight = frame.active && Number.isFinite(frame.right) ? clamp(frame.right, 0, 1) : 0;
-    const attack = 1 - Math.exp(-dt * 16);
-    const drop = 1 - Math.exp(-dt * 4.2);
-    leftLevel += (targetLeft - leftLevel) * (targetLeft > leftLevel ? attack : drop);
-    rightLevel += (targetRight - rightLevel) * (targetRight > rightLevel ? attack : drop);
-    if (leftLevel < 0.002) leftLevel = 0;
-    if (rightLevel < 0.002) rightLevel = 0;
-    leftPeak = leftLevel > leftPeak ? leftLevel : Math.max(leftLevel, leftPeak - dt * 0.2);
-    rightPeak = rightLevel > rightPeak ? rightLevel : Math.max(rightLevel, rightPeak - dt * 0.2);
-    if (frame.active && Math.max(targetLeft, targetRight) >= 0.975) clipHold = 1.3;
-    else clipHold = Math.max(0, clipHold - dt);
-
-    const colW = clamp(width * 0.075, 34, 86);
-    const gap = Math.round(colW * 0.55);
-    const meterTop = plot.top + 52;
-    const meterBottom = plot.top + plot.plotH - 26;
-    const colH = Math.max(40, meterBottom - meterTop);
-    const leftX = centerX - gap / 2 - colW;
-    const rightX = centerX + gap / 2;
-
-    const clipOn = clipHold > 0;
-    ctx.save();
-    ctx.font = `700 10px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = clipOn ? '#ff5a45' : 'rgba(122, 43, 37, 0.68)';
-    ctx.shadowColor = clipOn ? 'rgba(255, 80, 60, 0.9)' : 'transparent';
-    ctx.shadowBlur = clipOn ? 10 : 0;
-    ctx.fillText('CLIP', centerX, plot.top + 8);
-    ctx.restore();
-
-    const readoutSize = clamp(width * 0.026, 22, 34);
-    ctx.save();
-    ctx.font = `${readoutSize}px ${MONO_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = readoutColor(leftLevel);
-    ctx.shadowColor = leftLevel > 0.004 ? 'rgba(57, 255, 62, 0.45)' : 'transparent';
-    ctx.shadowBlur = leftLevel > 0.004 ? 6 : 0;
-    ctx.fillText(dbText(leftLevel), leftX + colW / 2, plot.top + 30);
-    ctx.fillStyle = readoutColor(rightLevel);
-    ctx.shadowColor = rightLevel > 0.004 ? 'rgba(57, 255, 62, 0.45)' : 'transparent';
-    ctx.fillText(dbText(rightLevel), rightX + colW / 2, plot.top + 30);
-    ctx.shadowBlur = 0;
-    ctx.font = `${clamp(width * 0.012, 11, 16)}px ${MONO_FONT}`;
-    ctx.fillStyle = 'rgba(57, 255, 62, 0.5)';
-    ctx.fillText('dB', centerX, plot.top + 31);
-    ctx.restore();
-
-    /* dB scale on both outer sides. */
-    ctx.save();
-    ctx.font = `${clamp(width * 0.013, 12, 18)}px ${MONO_FONT}`;
-    ctx.textBaseline = 'middle';
-    for (const db of [0, -6, -12, -18, -24, -30, -36, -42]) {
-      const fraction = (db + 42) / 42;
-      const y = meterBottom - fraction * colH;
-      ctx.fillStyle = 'rgba(57, 255, 62, 0.34)';
-      ctx.fillRect(leftX - 7, y, 4, 1);
-      ctx.fillRect(rightX + colW + 3, y, 4, 1);
-      ctx.fillStyle = 'rgba(57, 255, 62, 0.58)';
-      ctx.textAlign = 'right';
-      ctx.fillText(String(db), leftX - 12, y);
-      ctx.textAlign = 'left';
-      ctx.fillText(String(db), rightX + colW + 12, y);
-    }
-    ctx.restore();
-
-    for (const x of [leftX, rightX]) {
-      ctx.fillStyle = '#010403';
-      ctx.fillRect(x - 3, meterTop - 3, colW + 6, colH + 6);
-      ctx.fillStyle = '#070d0a';
-      ctx.fillRect(x - 1, meterTop - 1, colW + 2, colH + 2);
-    }
-
-    const segGap = clamp(Math.round(colH / 90), 2, 4);
-    const segH = (colH - segGap * (SEGMENTS - 1)) / SEGMENTS;
-
-    const drawColumn = (x: number, level: number, peak: number) => {
-      const lit = level > 0.004 ? Math.max(1, Math.min(SEGMENTS, Math.round(level * SEGMENTS))) : 0;
-      for (let s = 0; s < SEGMENTS; s += 1) {
-        const y = meterBottom - (s + 1) * segH - s * segGap;
-        ctx.fillStyle = s < lit ? palette.lit[s] : palette.dim[s];
-        ctx.fillRect(x, y, colW, segH);
-      }
-      if (peak > 0.02) {
-        const peakCell = clamp(Math.floor(peak * SEGMENTS), 0, SEGMENTS - 1);
-        const peakY = meterBottom - (peakCell + 1) * segH - peakCell * segGap;
-        const capH = Math.max(2, Math.min(segH, 4));
-        ctx.fillStyle = '#fffbe0';
-        ctx.fillRect(x, peakY + Math.max(0, (segH - capH) / 2), colW, capH);
-      }
-    };
-
-    drawColumn(leftX, leftLevel, leftPeak);
-    drawColumn(rightX, rightLevel, rightPeak);
-
-    ctx.save();
-    ctx.font = `700 ${clamp(width * 0.014, 11, 17)}px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#d4d8ef';
-    ctx.fillText('L', leftX + colW / 2, meterBottom + 16);
-    ctx.fillText('R', rightX + colW / 2, meterBottom + 16);
-    ctx.restore();
-  };
-
-  return { draw, dispose: () => undefined };
-}
-
 export function create2DRenderer(canvas: HTMLCanvasElement, mode: Renderer2DMode): VisualizerRenderer | null {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return null;
   if (mode === 'spectrum') return createSpectrumRenderer(canvas, ctx);
   if (mode === 'oscilloscope') return createOscilloscopeRenderer(canvas, ctx);
-  return createPeakMeterRenderer(canvas, ctx);
+  return createVuMeterRenderer(canvas, ctx);
 }

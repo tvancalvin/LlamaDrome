@@ -11,17 +11,28 @@ import {
 import { VIS_BAND_COUNT, VIS_WAVE_POINTS } from '../lib/visualizer';
 
 const FRAME_INTERVAL_MS = 1000 / 30;
-const PEAK_FLOOR_DB = 42;
+const LEVEL_FLOOR_DB = 42;
 
-/* Peak sample amplitude mapped from -42 dB to 0 dB. */
-function levelFromPeak(data: ArrayLike<number>): number {
+/* Map a level in dBFS from -42 dB to 0 dB. */
+function amplitudeLevel(db: number): number {
+  return clamp((db + LEVEL_FLOOR_DB) / LEVEL_FLOOR_DB, 0, 1);
+}
+
+/* Read the peak and RMS levels for one channel in a single sample pass. */
+function stereoLevels(data: ArrayLike<number>): { peak: number; rms: number } {
   let peak = 0;
+  let sum = 0;
   for (let i = 0; i < data.length; i += 1) {
-    const value = Math.abs(data[i]);
-    if (value > peak) peak = value;
+    const value = data[i];
+    const absolute = Math.abs(value);
+    if (absolute > peak) peak = absolute;
+    sum += value * value;
   }
-  const db = 20 * Math.log10(Math.max(peak, 1e-5));
-  return clamp((db + PEAK_FLOOR_DB) / PEAK_FLOOR_DB, 0, 1);
+  const rms = Math.sqrt(sum / Math.max(1, data.length));
+  return {
+    peak: amplitudeLevel(20 * Math.log10(Math.max(peak, 1e-5))),
+    rms: amplitudeLevel(20 * Math.log10(Math.max(rms, 1e-5))),
+  };
 }
 
 /*
@@ -59,6 +70,8 @@ export function useVisualizerFeed(player: PlayerController, bridge: ElectronBrid
       const wave = new Array<number>(VIS_WAVE_POINTS).fill(0);
       let left = 0;
       let right = 0;
+      let leftRms = 0;
+      let rightRms = 0;
 
       if (analyser && active) {
         const fftSize = analyser.fftSize || SPECTRUM_FFT_SIZE;
@@ -107,12 +120,24 @@ export function useVisualizerFeed(player: PlayerController, bridge: ElectronBrid
           }
           stereo.left.getFloatTimeDomainData(leftData);
           stereo.right.getFloatTimeDomainData(rightData);
-          left = levelFromPeak(leftData);
-          right = levelFromPeak(rightData);
+          const leftLevels = stereoLevels(leftData);
+          const rightLevels = stereoLevels(rightData);
+          left = leftLevels.peak;
+          right = rightLevels.peak;
+          leftRms = leftLevels.rms;
+          rightRms = rightLevels.rms;
         }
       }
 
-      bridge.publishVisualizerFrame({ bands: bandValues, wave, left, right, active });
+      bridge.publishVisualizerFrame({
+        bands: bandValues,
+        wave,
+        left,
+        right,
+        leftRms,
+        rightRms,
+        active,
+      });
     };
 
     raf = window.requestAnimationFrame(sendFrame);

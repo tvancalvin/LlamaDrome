@@ -6,7 +6,7 @@ import { clamp } from './format';
 export const VIS_BAND_COUNT = SPECTRUM_BAR_COUNT;
 export const VIS_WAVE_POINTS = 128;
 
-export type VisualizerMode = 'spectrum' | 'oscilloscope' | 'peak' | 'plasma' | 'tunnel' | 'milk';
+export type VisualizerMode = 'spectrum' | 'oscilloscope' | 'vu' | 'plasma' | 'tunnel' | 'milk';
 export type VisualizerKind = '2d' | 'webgl';
 
 export interface VisualizerModeInfo {
@@ -21,7 +21,7 @@ export interface VisualizerModeInfo {
 export const VISUALIZER_MODES: VisualizerModeInfo[] = [
   { id: 'spectrum', label: 'SPECTRUM', name: 'Spectrum Analyzer', kind: '2d' },
   { id: 'oscilloscope', label: 'SCOPE', name: 'Oscilloscope', kind: '2d' },
-  { id: 'peak', label: 'PEAK', name: 'Peak Meter', kind: '2d' },
+  { id: 'vu', label: 'VU', name: 'Analog VU Meter', kind: '2d' },
   { id: 'plasma', label: 'PLASMA', name: 'Plasma Flow', kind: 'webgl' },
   { id: 'tunnel', label: 'TUNNEL', name: 'Hypnotic Tunnel', kind: 'webgl' },
   { id: 'milk', label: 'MILK', name: 'Milk Warp', kind: 'webgl' },
@@ -32,6 +32,8 @@ export const EMPTY_VISUALIZER_FRAME: VisualizerFrame = {
   wave: new Array<number>(VIS_WAVE_POINTS).fill(0),
   left: 0,
   right: 0,
+  leftRms: 0,
+  rightRms: 0,
   active: false,
 };
 
