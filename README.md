@@ -86,3 +86,9 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
 - Your password is used only to make a salted Subsonic token. The password itself is not saved.
 - The media bridge listens only on `127.0.0.1` and checks the request origin.
 - The renderer has context isolation, sandboxing, navigation limits, and a Content Security Policy.
+
+## Donate
+
+If LlamaDrome is useful to you, you can support development with Cash App:
+
+**[Donate with Cash App: $tvancalvin](https://cash.app/$tvancalvin)**
