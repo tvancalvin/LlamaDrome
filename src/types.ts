@@ -197,7 +197,23 @@ export type RestoreResult = { ok: true; auth: PublicAuth | null; info: ServerInf
 export type ApiParams = Record<string, string | number | boolean | undefined | null | string[]>;
 
 export type RepeatMode = 'off' | 'all' | 'one';
-export type EqPresetName = 'Flat' | 'Rock' | 'Pop' | 'Bass Boost' | 'Treble' | 'Vocal' | 'Electronic';
+export type EqPresetName =
+  | 'Flat'
+  | 'Acoustic'
+  | 'Bass Boost'
+  | 'Classical'
+  | 'Club'
+  | 'Dance'
+  | 'Electronic'
+  | 'Hip-Hop'
+  | 'Jazz'
+  | 'Metal'
+  | 'Podcast'
+  | 'Pop'
+  | 'Reggae'
+  | 'Rock'
+  | 'Treble'
+  | 'Vocal';
 
 export interface PlayerSnapshot {
   queue: Song[];

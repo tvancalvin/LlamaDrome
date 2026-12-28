@@ -103,7 +103,9 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
 
           <div className="eq-bank">
             <div className="eq-band preamp-band">
-              <span className="eq-band-value" title={formatDb(preamp)}>{formatDbShort(preamp)}</span>
+              <span className="eq-band-value" title={`Overall EQ gain (preamp): ${formatDb(preamp)}`}>
+                {formatDbShort(preamp)}
+              </span>
               <RetroSlider
                 orientation="vertical"
                 className="eq-slider"
@@ -113,11 +115,11 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
                 step={0.5}
                 keyStep={0.5}
                 onChange={player.setPreamp}
-                ariaLabel="Preamp"
+                ariaLabel="EQ gain"
                 ariaValueText={formatDb(preamp)}
                 fillTone="amber"
               />
-              <span className="eq-band-label">PREAMP</span>
+              <span className="eq-band-label">GAIN</span>
             </div>
 
             <span className="eq-divider" aria-hidden="true" />

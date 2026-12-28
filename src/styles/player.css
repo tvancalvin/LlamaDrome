@@ -764,9 +764,13 @@
   text-shadow: 1px 1px 0 #000;
   white-space: nowrap;
 }
+.preamp-band .eq-band-value {
+  opacity: 0.95;
+}
 .preamp-band .eq-band-label {
   font-size: 7.5px;
   letter-spacing: 0;
+  color: var(--gold);
 }
 .eq-divider {
   flex: none;

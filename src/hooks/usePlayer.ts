@@ -11,12 +11,21 @@ export const EQ_GAIN_LIMIT = 12;
 
 export const EQ_PRESETS: Record<EqPresetName, { preamp: number; gains: number[] }> = {
   Flat: { preamp: 0, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  Rock: { preamp: -2.5, gains: [4, 3, 2, 0, -1, 1, 3, 4, 5, 5] },
-  Pop: { preamp: -1.5, gains: [-1, 1, 3, 4, 2, 0, -1, -1, 0, 1] },
+  Acoustic: { preamp: -2.5, gains: [3, 3, 2, 1, 0, 1, 2, 3, 2, 1] },
   'Bass Boost': { preamp: -4, gains: [6, 6, 5, 3, 1, 0, 0, 0, 0, 0] },
+  Classical: { preamp: -1, gains: [1, 1, 0, 0, 0, 0, -1, -2, -2, -3] },
+  Club: { preamp: -3.5, gains: [5, 4, 3, 1, 0, 0, 2, 3, 4, 4] },
+  Dance: { preamp: -4, gains: [7, 6, 4, 1, -1, -1, 1, 4, 5, 6] },
+  Electronic: { preamp: -2.5, gains: [4, 3, 1, 0, -2, 1, 2, 4, 5, 5] },
+  'Hip-Hop': { preamp: -4, gains: [7, 6, 4, 1, 0, 1, 2, 3, 3, 2] },
+  Jazz: { preamp: -2, gains: [3, 2, 1, 0, 1, 2, 3, 3, 2, 1] },
+  Metal: { preamp: -3.5, gains: [5, 4, 2, 0, -2, 1, 3, 5, 5, 4] },
+  Podcast: { preamp: -2, gains: [-4, -4, -2, 1, 4, 5, 4, 2, 0, -1] },
+  Pop: { preamp: -1.5, gains: [-1, 1, 3, 4, 2, 0, -1, -1, 0, 1] },
+  Reggae: { preamp: -2.5, gains: [2, 2, 1, -1, 0, 3, 4, 3, 2, 1] },
+  Rock: { preamp: -2.5, gains: [4, 3, 2, 0, -1, 1, 3, 4, 5, 5] },
   Treble: { preamp: -2, gains: [-1, -1, 0, 0, 0, 1, 3, 4, 5, 5] },
   Vocal: { preamp: -3, gains: [-2, -2, -1, 1, 4, 4, 3, 1, 0, -1] },
-  Electronic: { preamp: -2.5, gains: [4, 3, 1, 0, -2, 1, 2, 4, 5, 5] },
 };
 
 export const EQ_PRESET_NAMES = Object.keys(EQ_PRESETS) as EqPresetName[];
