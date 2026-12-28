@@ -110,6 +110,10 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     [send],
   );
 
+  const randomizeQueue = useCallback(() => {
+    send({ type: 'randomizeQueue' });
+  }, [send]);
+
   const removeIndices = useCallback(
     (removeSet: Set<number>) => {
       if (!removeSet.size) return;
@@ -307,6 +311,7 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     playSongs,
     playAt,
     addToQueue,
+    randomizeQueue,
     removeIndices,
     clearQueue,
     togglePlay,

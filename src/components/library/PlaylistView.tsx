@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { ListMusic, Pause, Play, Plus, SkipBack, SkipForward, Square, Trash2, X } from 'lucide-react';
+import { ListMusic, Pause, Play, Plus, Shuffle, SkipBack, SkipForward, Square, Trash2, X } from 'lucide-react';
 import type { PlayerControls } from '../../hooks/usePlayer';
 import { cn, formatCount, formatTime, pad2 } from '../../lib/format';
 
@@ -58,6 +58,12 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
     anchorRef.current = null;
     player.removeIndices(toRemove);
     onToast(`Removed ${formatCount(count, 'track')} from the playlist.`);
+  };
+
+  const handleRandomize = () => {
+    if (queue.length < 2) return;
+    player.randomizeQueue();
+    onToast(`Randomized ${formatCount(queue.length, 'track')} in the play queue.`);
   };
 
   const handleClear = () => {
@@ -174,6 +180,19 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
         <div className="pl-actions">
           <button type="button" className="btn small pl-btn" onClick={onBrowseLibrary} title="Add music from the library">
             <Plus size={13} aria-hidden="true" /> ADD
+          </button>
+          <button
+            type="button"
+            className="btn small pl-btn"
+            onClick={handleRandomize}
+            disabled={queue.length < 2}
+            title={
+              queue.length < 2
+                ? 'Add at least two tracks to randomize'
+                : 'Randomize the track order. The current track keeps playing and moves with its row.'
+            }
+          >
+            <Shuffle size={13} aria-hidden="true" /> RANDOMIZE
           </button>
           <button
             type="button"

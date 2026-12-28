@@ -107,6 +107,9 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         case 'addToQueue':
           p.addToQueue(command.songs);
           break;
+        case 'randomizeQueue':
+          p.randomizeQueue();
+          break;
         case 'removeIndices':
           p.removeIndices(new Set(command.indices));
           break;

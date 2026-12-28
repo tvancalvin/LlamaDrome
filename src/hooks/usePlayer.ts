@@ -258,6 +258,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   const queueVersionRef = useRef(0);
   const autoDjBusyRef = useRef(false);
   const autoDjAttemptRef = useRef('');
+  const maybePrepareRef = useRef<() => void>(() => undefined);
+  const playNextRef = useRef<(auto?: boolean) => void>(() => undefined);
 
   const currentSong = index >= 0 && index < queue.length ? queue[index] : null;
 
@@ -746,6 +748,26 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     [cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
   );
 
+  const finishAutoDjLookup = useCallback(
+    (
+      cur: number,
+      version: number,
+      sessionAtStart: string,
+      active: HTMLAudioElement | null,
+    ): 'current' | 'retry' | 'stale' => {
+      const sameSession = sessionKeyRef.current === sessionAtStart;
+      const stale = indexRef.current !== cur || queueVersionRef.current !== version;
+      if (!stale && sameSession) return 'current';
+      if (sameSession && stale && active && active.ended) {
+        autoDjAttemptRef.current = '';
+        playNextRef.current(true);
+        return 'retry';
+      }
+      return 'stale';
+    },
+    [],
+  );
+
   const maybePrepareTransition = useCallback(() => {
     const audio = getActiveAudio();
     if (!audio) return;
@@ -776,11 +798,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       void fetchAutoDjSongs(song)
         .then((fresh) => {
           autoDjBusyRef.current = false;
-          if (indexRef.current !== cur || queueVersionRef.current !== version || sessionKeyRef.current !== sessionAtStart) {
-            return;
-          }
-          if (!settingsRef.current.autoDj || settingsRef.current.repeat !== 'off') return;
           const active = getActiveAudio();
+          if (finishAutoDjLookup(cur, version, sessionAtStart, active) !== 'current') return;
+          if (!settingsRef.current.autoDj || settingsRef.current.repeat !== 'off') return;
           if (!active) return;
           if (!fresh.length) {
             if (active.ended) setBuffering(false);
@@ -806,6 +826,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         })
         .catch(() => {
           autoDjBusyRef.current = false;
+          const active = getActiveAudio();
+          if (active && active.ended) setBuffering(false);
         });
       return;
     }
@@ -819,7 +841,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     } else if (remaining <= 0.35) {
       startPreparedTransition(false);
     }
-  }, [chooseNextIndex, fetchAutoDjSongs, getActiveAudio, getDeck, persistQueue, prepareStandby, startPreparedTransition]);
+  }, [chooseNextIndex, fetchAutoDjSongs, finishAutoDjLookup, getActiveAudio, getDeck, persistQueue, prepareStandby, startPreparedTransition]);
 
   const playIndex = useCallback(
     (nextIndex: number) => {
@@ -929,6 +951,42 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     },
     [persistQueue],
   );
+
+  const randomizeQueue = useCallback(() => {
+    const q = queueRef.current;
+    if (q.length < 2) return;
+    const cur = indexRef.current;
+    const original = q.map((_, i) => i);
+    let order = shuffleCopy(original);
+    for (let tries = 0; tries < 8 && order.every((value, i) => value === original[i]); tries += 1) {
+      order = shuffleCopy(original);
+    }
+    if (order.every((value, i) => value === original[i])) {
+      [order[0], order[1]] = [order[1], order[0]];
+    }
+    const nextQueue = order.map((i) => q[i]);
+    const inverse = new Array<number>(q.length);
+    order.forEach((oldIndex, newIndex) => {
+      inverse[oldIndex] = newIndex;
+    });
+    const nextIndex = cur >= 0 && cur < q.length ? inverse[cur] : cur;
+    const remap = (oldIndex: number) => inverse[oldIndex] ?? -1;
+
+    cancelPreload();
+    queueVersionRef.current += 1;
+    autoDjAttemptRef.current = '';
+    queueRef.current = nextQueue;
+    setQueueState(nextQueue);
+    playedRef.current = new Set([...playedRef.current].map(remap).filter((i) => i >= 0));
+    if (nextIndex >= 0) playedRef.current.add(nextIndex);
+    historyRef.current = historyRef.current.map(remap).filter((i) => i >= 0);
+    if (nextIndex !== indexRef.current) {
+      indexRef.current = nextIndex;
+      setIndexState(nextIndex);
+    }
+    persistQueue();
+    maybePrepareRef.current();
+  }, [cancelPreload, persistQueue]);
 
   const clearQueue = useCallback(() => {
     resetQueueState();
@@ -1142,14 +1200,16 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         void fetchAutoDjSongs(song)
           .then((fresh) => {
             autoDjBusyRef.current = false;
-            if (indexRef.current !== cur || queueVersionRef.current !== version || sessionKeyRef.current !== sessionAtStart) {
+            const activeNow = getActiveAudio();
+            const lookup = finishAutoDjLookup(cur, version, sessionAtStart, activeNow);
+            if (lookup !== 'current') {
+              if (lookup === 'stale') setBuffering(false);
               return;
             }
             if (!settingsRef.current.autoDj || settingsRef.current.repeat !== 'off') {
               setBuffering(false);
               return;
             }
-            const activeNow = getActiveAudio();
             if (activeNow && !activeNow.paused && !activeNow.ended) return;
             if (!fresh.length) {
               setBuffering(false);
@@ -1210,7 +1270,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       if (cur >= 0) historyRef.current.push(cur);
       playIndex(next);
     },
-    [cancelPreload, fetchAutoDjSongs, getActiveAudio, persistQueue, playIndex, settleTransition],
+    [cancelPreload, fetchAutoDjSongs, finishAutoDjLookup, getActiveAudio, persistQueue, playIndex, settleTransition],
   );
 
   const previous = useCallback(() => {
@@ -1365,11 +1425,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   }, [applyPreset]);
 
   /* The refs let audio events and media keys call the latest callbacks. */
-  const playNextRef = useRef(playNext);
   const togglePlayRef = useRef(togglePlay);
   const previousRef = useRef(previous);
   const pausePlaybackRef = useRef(pausePlayback);
-  const maybePrepareRef = useRef(maybePrepareTransition);
   const startPreparedRef = useRef(startPreparedTransition);
   playNextRef.current = playNext;
   togglePlayRef.current = togglePlay;
@@ -1597,6 +1655,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     playSongs,
     playAt,
     addToQueue,
+    randomizeQueue,
     removeIndices,
     clearQueue,
     togglePlay,

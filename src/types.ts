@@ -237,6 +237,7 @@ export type PlayerCommand =
   | { type: 'playSongs'; songs: Song[]; startIndex?: number }
   | { type: 'playAt'; index: number }
   | { type: 'addToQueue'; songs: Song[] }
+  | { type: 'randomizeQueue' }
   | { type: 'removeIndices'; indices: number[] }
   | { type: 'clearQueue' }
   | { type: 'togglePlay' }

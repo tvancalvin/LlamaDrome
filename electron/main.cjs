@@ -81,6 +81,7 @@ const PLAYER_COMMAND_TYPES = new Set([
   'playSongs',
   'playAt',
   'addToQueue',
+  'randomizeQueue',
   'removeIndices',
   'clearQueue',
   'togglePlay',
