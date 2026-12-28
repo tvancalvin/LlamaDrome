@@ -35,10 +35,6 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
       <TitleBar
         icon={<LlamaLogo size={18} />}
         title="LLAMADROME EQUALIZER"
-        subtitle={<span className={cn('titlebar-status', eqEnabled ? 'tone-playing' : 'tone-idle')}>
-          <span className={cn('led', eqEnabled && 'is-on')} aria-hidden="true" />
-          {eqEnabled ? 'ACTIVE' : 'BYPASSED'}
-        </span>}
         actions={
           <button
             type="button"
@@ -100,9 +96,9 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
 
         <div className="eq-bank-wrap">
           <div className="eq-scale" aria-hidden="true">
-            <span>+12</span>
-            <span>0</span>
-            <span>-12</span>
+            <span>+12 dB</span>
+            <span>0 dB</span>
+            <span>-12 dB</span>
           </div>
 
           <div className="eq-bank">
@@ -121,7 +117,7 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
                 ariaValueText={formatDb(preamp)}
                 fillTone="amber"
               />
-              <span className="eq-band-label">PRE</span>
+              <span className="eq-band-label">PREAMP</span>
             </div>
 
             <span className="eq-divider" aria-hidden="true" />
@@ -148,12 +144,6 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
               );
             })}
           </div>
-        </div>
-
-        <div className="eq-footer">
-          <span>PREAMP</span>
-          <span className="eq-footer-dots" aria-hidden="true" />
-          <span>{eqEnabled ? `${preset === 'Custom' ? 'CUSTOM CURVE' : preset.toUpperCase()} APPLIED` : 'BYPASSED · FLAT SIGNAL'}</span>
         </div>
       </div>
     </section>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { ListMusic, Play, Plus, Trash2, X } from 'lucide-react';
+import { ListMusic, Pause, Play, Plus, SkipBack, SkipForward, Square, Trash2, X } from 'lucide-react';
 import type { PlayerControls } from '../../hooks/usePlayer';
-import { cn, formatCount, formatLongDuration, formatTime, pad2 } from '../../lib/format';
+import { cn, formatCount, formatTime, pad2 } from '../../lib/format';
 
 interface PlaylistViewProps {
   player: PlayerControls;
@@ -11,7 +11,7 @@ interface PlaylistViewProps {
 }
 
 export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewProps) {
-  const { queue, index, isPlaying } = player;
+  const { queue, index, isPlaying, currentTime } = player;
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmClear, setConfirmClear] = useState(false);
   const anchorRef = useRef<number | null>(null);
@@ -75,6 +75,7 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
   };
 
   const totalDuration = queue.reduce((sum, song) => sum + (song.duration || 0), 0);
+  const totalLabel = formatTime(totalDuration);
 
   if (queue.length === 0) {
     return (
@@ -99,15 +100,6 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
   return (
     <div className="playlist-view">
       <div className="playlist-scroll">
-        <div className="pl-head" aria-hidden="true">
-          <span>#</span>
-          <span>TITLE</span>
-          <span className="pl-artist-col">ARTIST</span>
-          <span className="pl-album-col">ALBUM</span>
-          <span className="pl-time-col">TIME</span>
-          <span />
-        </div>
-
         <div className="pl-rows" role="listbox" aria-label="Playlist" aria-multiselectable="true">
           {queue.map((song, rowIndex) => {
             const isCurrent = rowIndex === index;
@@ -155,14 +147,8 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
                   )}
                 </button>
 
-                <span className="pl-title" title={song.title}>
-                  {song.title}
-                </span>
-                <span className="pl-artist pl-artist-col" title={song.artist}>
-                  {song.artist}
-                </span>
-                <span className="pl-album pl-album-col" title={song.album}>
-                  {song.album}
+                <span className="pl-title" title={`${song.artist} - ${song.title}`}>
+                  {song.artist} - {song.title}
                 </span>
                 <span className="pl-duration">{formatTime(song.duration)}</span>
                 <button
@@ -176,7 +162,7 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
                   aria-label={`Remove ${song.title} from playlist`}
                   title="Remove from playlist"
                 >
-                  <X size={14} aria-hidden="true" />
+                  <X size={13} aria-hidden="true" />
                 </button>
               </div>
             );
@@ -185,34 +171,66 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
       </div>
 
       <footer className="playlist-footer">
-        <div className="pl-stats">
-          <strong>{formatCount(queue.length, 'track')}</strong>
-          <span>{totalDuration > 0 ? `${formatLongDuration(totalDuration)} · ${formatTime(totalDuration)}` : 'No duration data'}</span>
-        </div>
-        <span className="pl-hint" aria-hidden="true">
-          CLICK TO SELECT · DOUBLE-CLICK TO PLAY
-        </span>
         <div className="pl-actions">
-          <button type="button" className="btn small" onClick={onBrowseLibrary} title="Add music from the library">
-            <Plus size={14} aria-hidden="true" /> ADD
+          <button type="button" className="btn small pl-btn" onClick={onBrowseLibrary} title="Add music from the library">
+            <Plus size={13} aria-hidden="true" /> ADD
           </button>
           <button
             type="button"
-            className="btn small"
+            className="btn small pl-btn"
             onClick={removeSelected}
             disabled={selected.size === 0}
             title={selected.size === 0 ? 'Select tracks to remove' : `Remove ${selected.size} selected`}
           >
-            <Trash2 size={14} aria-hidden="true" /> REMOVE{selected.size > 0 ? ` (${selected.size})` : ''}
+            <Trash2 size={13} aria-hidden="true" /> REM{selected.size > 0 ? ` (${selected.size})` : ''}
           </button>
           <button
             type="button"
-            className={cn('btn small', confirmClear && 'danger')}
+            className={cn('btn small pl-btn', confirmClear && 'danger')}
             onClick={handleClear}
             title="Clear the whole playlist"
           >
-            <X size={14} aria-hidden="true" /> {confirmClear ? 'CLICK AGAIN TO CLEAR' : 'CLEAR'}
+            <X size={13} aria-hidden="true" /> {confirmClear ? 'CONFIRM' : 'CLEAR'}
           </button>
+        </div>
+
+        <div className="pl-bottom-center">
+          <div
+            className="pl-lcd-display"
+            aria-label={`Playlist time ${formatTime(currentTime)} of ${totalLabel}`}
+          >
+            <span>{formatTime(currentTime)}</span>
+            <span className="pl-lcd-slash">/</span>
+            <span>{totalLabel}</span>
+          </div>
+          <div className="pl-mini-transport" role="group" aria-label="Playback controls">
+            <button type="button" onClick={() => player.previous()} title="Previous track" aria-label="Previous track">
+              <SkipBack size={11} fill="currentColor" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => player.togglePlay()}
+              title={isPlaying ? 'Pause' : 'Play'}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause size={11} fill="currentColor" aria-hidden="true" />
+              ) : (
+                <Play size={11} fill="currentColor" aria-hidden="true" />
+              )}
+            </button>
+            <button type="button" onClick={() => player.stop()} title="Stop" aria-label="Stop">
+              <Square size={9} fill="currentColor" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => player.playNext(false)} title="Next track" aria-label="Next track">
+              <SkipForward size={11} fill="currentColor" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="pl-stats">
+          <strong>{formatCount(queue.length, 'track')}</strong>
+          <span>{selected.size > 0 ? `${selected.size} SELECTED` : 'CLICK TO SELECT'}</span>
         </div>
       </footer>
     </div>

@@ -369,16 +369,10 @@ export function LibraryWindow({
       <TitleBar
         icon={<LlamaLogo size={18} />}
         title="LLAMADROME LIBRARY"
-        subtitle={
-          <span className="titlebar-server" title={auth.url}>
-            <span className="led is-on" aria-hidden="true" />
-            <span>{serverInfo?.serverVersion ? `${serverLabel} · v${serverInfo.serverVersion.split(' ')[0]}` : serverLabel}</span>
-          </span>
-        }
       />
 
       <div className="library-tabs">
-        <div className={cn('library-search', trimmedQuery && 'has-query')}>
+        <div className="library-search">
           <Search size={15} aria-hidden="true" />
           <input
             ref={searchInputRef}

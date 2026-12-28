@@ -1,6 +1,5 @@
 import { X } from 'lucide-react';
 import type { ElectronBridge } from '../types';
-import { formatCount } from '../lib/format';
 import { useRemotePlayer } from '../hooks/useRemotePlayer';
 import { useForwardedShortcuts } from '../hooks/useForwardedShortcuts';
 import { useToast } from '../hooks/useToast';
@@ -14,20 +13,12 @@ export function PlaylistApp({ bridge }: { bridge: ElectronBridge }) {
 
   useForwardedShortcuts(bridge, player, true);
 
-  const countLabel = player.queue.length > 0 ? formatCount(player.queue.length, 'track') : 'Empty';
-
   return (
     <div className="solo-window">
       <section className="window playlist-window" aria-label="Playlist">
         <TitleBar
           icon={<LlamaLogo size={18} />}
           title="LLAMADROME PLAYLIST"
-          subtitle={
-            <span className="titlebar-status tone-playing">
-              <span className="led is-on" aria-hidden="true" />
-              {countLabel.toUpperCase()}
-            </span>
-          }
           actions={
             <button
               type="button"

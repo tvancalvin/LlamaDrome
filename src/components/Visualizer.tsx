@@ -19,9 +19,9 @@ const SEGMENT_HEIGHT = 3;
 const SEGMENT_GAP = 2;
 
 function segmentColor(fraction: number): string {
-  if (fraction > 0.82) return '#ffb13d';
-  if (fraction > 0.62) return '#e4ff4f';
-  return '#63ff78';
+  if (fraction > 0.84) return '#ffb13d';
+  if (fraction > 0.64) return '#f2ee3f';
+  return '#3bff42';
 }
 
 export function Visualizer({ analyserRef, active, className }: VisualizerProps) {
@@ -128,11 +128,11 @@ export function Visualizer({ analyserRef, active, className }: VisualizerProps) 
           const isLit = s < litSegments;
           const isPeak = s === peakSegment && peaks[i] > 0.08;
           if (isPeak) {
-            ctx.fillStyle = peaks[i] > 0.8 ? '#fff2a6' : '#fff8c4';
+            ctx.fillStyle = peaks[i] > 0.8 ? '#fff6b0' : '#fffbe0';
           } else if (isLit) {
             ctx.fillStyle = segmentColor((s + 0.5) / segmentCount);
           } else {
-            ctx.fillStyle = 'rgba(96, 255, 118, 0.075)';
+            ctx.fillStyle = 'rgba(57, 255, 66, 0.085)';
           }
           ctx.fillRect(x, y, barWidth, SEGMENT_HEIGHT);
         }

@@ -276,7 +276,6 @@ export function ConnectScreen({ initialUrl, initialUsername, onConnected }: Conn
           <TitleBar
             icon={<LlamaLogo size={18} />}
             title="NAVIDROME CONNECTION"
-            subtitle="SECURE LOGIN"
           />
           <div className="connect-window-body">
             <div className="connect-heading">
@@ -379,7 +378,6 @@ export function ConnectModal({
         <TitleBar
           icon={<LlamaLogo size={18} />}
           title="SERVER SETTINGS"
-          subtitle="NAVIDROME"
           actions={
             <button type="button" className="win-close-btn" onClick={onClose} aria-label="Close server settings">
               <X size={14} />

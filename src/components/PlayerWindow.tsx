@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { Minus, Server, Volume2, VolumeX, X } from 'lucide-react';
 import type { PlayerController, RepeatMode } from '../hooks/usePlayer';
 import { cn, formatTime, pad2 } from '../lib/format';
@@ -149,7 +148,7 @@ export function PlayerWindow({
   const trackNumber = currentSong ? pad2(index + 1) : '--';
 
   let statusLabel = 'READY';
-  let statusTone = 'idle';
+  let statusTone: 'idle' | 'error' | 'busy' | 'playing' | 'paused' | 'stopped' = 'idle';
   if (error) {
     statusLabel = 'ERROR';
     statusTone = 'error';
@@ -160,8 +159,13 @@ export function PlayerWindow({
     statusLabel = 'PLAYING';
     statusTone = 'playing';
   } else if (currentSong) {
-    statusLabel = currentTime > 0 ? 'PAUSED' : 'STOPPED';
-    statusTone = 'paused';
+    if (currentTime > 0) {
+      statusLabel = 'PAUSED';
+      statusTone = 'paused';
+    } else {
+      statusLabel = 'STOPPED';
+      statusTone = 'stopped';
+    }
   }
 
   const titleText = error
@@ -171,23 +175,18 @@ export function PlayerWindow({
       : queue.length > 0
         ? 'PRESS PLAY TO START THE PLAYLIST'
         : 'LLAMADROME READY - PICK A TRACK FROM THE LIBRARY';
-  const formatText = currentSong
-    ? `${currentSong.bitRate ? `${Math.round(currentSong.bitRate)} KBPS` : '--- KBPS'} · ${currentSong.suffix ? currentSong.suffix.toUpperCase() : 'AUDIO'}`
-    : '--- KBPS · STEREO';
 
-  const subtitle: ReactNode = (
-    <span className={`titlebar-status tone-${statusTone}`}>
-      <span className={cn('led', statusTone !== 'idle' && statusTone !== 'error' && 'is-on', statusTone === 'busy' && 'is-blinking')} aria-hidden="true" />
-      {statusLabel}
-    </span>
-  );
+  const bitrateText = currentSong?.bitRate ? `${Math.round(currentSong.bitRate)}` : '---';
+  const codecText = currentSong?.suffix ? currentSong.suffix.toUpperCase() : 'AUDIO';
+  const indicatorPlaying = statusTone === 'playing';
+  const indicatorPaused = statusTone === 'paused';
+  const stereoOn = Boolean(currentSong) && statusTone !== 'error';
 
   return (
     <section className="window player-window" aria-label="LlamaDrome player">
       <TitleBar
-        icon={<LlamaLogo size={18} />}
+        icon={<LlamaLogo size={16} />}
         title="LLAMADROME"
-        subtitle={subtitle}
         actions={
           <>
             <button
@@ -197,7 +196,7 @@ export function PlayerWindow({
               title="Server settings"
               aria-label="Server settings"
             >
-              <Server size={12} />
+              <Server size={11} />
             </button>
             <button
               type="button"
@@ -206,7 +205,7 @@ export function PlayerWindow({
               title="Minimize"
               aria-label="Minimize window"
             >
-              <Minus size={12} />
+              <Minus size={11} />
             </button>
             <button
               type="button"
@@ -215,7 +214,7 @@ export function PlayerWindow({
               title="Close"
               aria-label="Close window"
             >
-              <X size={12} />
+              <X size={11} />
             </button>
           </>
         }
@@ -223,51 +222,62 @@ export function PlayerWindow({
 
       <div className="player-body">
         <div className="lcd-panel">
-          <div className="lcd-top">
-            <span className="lcd-trackno" title="Track number in playlist">
-              {trackNumber}
-            </span>
-            <Marquee text={titleText} />
-            <span className="lcd-format">{formatText}</span>
-          </div>
-
-          <div className="lcd-main">
-            <div className="lcd-time">
+          <div className="lcd-left">
+            <div className="lcd-time-row">
+              <span
+                className={cn(
+                  'lcd-play-indicator',
+                  indicatorPlaying && 'is-active',
+                  indicatorPaused && 'is-paused',
+                )}
+                aria-hidden="true"
+              >
+                {indicatorPaused ? <IconPause /> : <IconPlay />}
+              </span>
               <SegmentDisplay seconds={displayTime} colonBlink={isPlaying && !buffering} dim={!currentSong} />
-              <div className="lcd-time-meta">
-                <span>{statusLabel}</span>
-                <span>{currentSong ? totalSeconds > 0 ? formatTime(totalSeconds) : '--:--' : 'NO TRACK'}</span>
-              </div>
             </div>
-
             <div className="lcd-viz">
               <Visualizer analyserRef={player.analyserRef} active={isPlaying && !buffering} />
-              <div className="lcd-viz-caption">
-                <span>SPECTRUM</span>
-                <span>{shuffle ? 'SHUFFLE' : 'IN ORDER'}</span>
-              </div>
+            </div>
+          </div>
+
+          <div className="lcd-right">
+            <div className="lcd-track-row">
+              <span className="lcd-trackno" title="Track number in playlist">
+                {trackNumber}
+              </span>
+              <Marquee text={titleText} />
             </div>
 
-            <LlamaLogo size={60} className="lcd-logo" />
-          </div>
-        </div>
+            <div className="lcd-format-row">
+              <span className="lcd-value">{bitrateText}</span>
+              <span className="lcd-unit">KBPS</span>
+              <span className="lcd-value lcd-codec">{codecText}</span>
+              <span className="lcd-unit">STEREO</span>
+              <span className={cn('lcd-stereo-led', stereoOn && 'is-on')} aria-hidden="true" />
+            </div>
 
-        <div className="seek-row">
-          <RetroSlider
-            className="seek-slider"
-            value={currentSong ? displayTime : 0}
-            min={0}
-            max={totalSeconds > 0 ? totalSeconds : 1}
-            step={1}
-            keyStep={5}
-            onChange={player.seek}
-            disabled={!currentSong}
-            ariaLabel="Seek position"
-            ariaValueText={`${formatTime(displayTime)} of ${formatTime(totalSeconds)}`}
-          />
-          <div className="seek-times">
-            <span>{currentSong ? formatTime(displayTime) : '0:00'}</span>
-            <span>{currentSong && totalSeconds > 0 ? formatTime(totalSeconds) : '0:00'}</span>
+            <div className="lcd-seek">
+              <RetroSlider
+                className="seek-slider"
+                value={currentSong ? displayTime : 0}
+                min={0}
+                max={totalSeconds > 0 ? totalSeconds : 1}
+                step={1}
+                keyStep={5}
+                onChange={player.seek}
+                disabled={!currentSong}
+                ariaLabel="Seek position"
+                ariaValueText={`${formatTime(displayTime)} of ${formatTime(totalSeconds)}`}
+              />
+            </div>
+
+            <div className="lcd-seek-times">
+              <span className="lcd-seek-status">{statusLabel}</span>
+              <span className="lcd-seek-total">
+                {currentSong && totalSeconds > 0 ? formatTime(totalSeconds) : '0:00'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -376,7 +386,7 @@ export function PlayerWindow({
                 aria-label={muted ? 'Unmute' : 'Mute'}
                 aria-pressed={muted}
               >
-                {muted || volume === 0 ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                {muted || volume === 0 ? <VolumeX size={12} /> : <Volume2 size={12} />}
               </button>
             </div>
             <div className="mini-slider-row">

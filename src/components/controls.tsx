@@ -30,14 +30,19 @@ const DIGIT_SEGMENTS: Record<string, string[]> = {
 };
 
 const SEGMENT_KEYS = Object.keys(SEGMENT_LINES);
-const DIGIT_X = [6, 30, 64, 88];
+const DIGIT_WIDTH = 22;
 
-function displayDigits(seconds: number): string {
+function displayTimeParts(seconds: number): { minutes: number; seconds: number; minuteDigits: string; secondDigits: string } {
   const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   const capped = Math.min(total, 99 * 60 + 59);
   const minutes = Math.floor(capped / 60);
   const secs = capped % 60;
-  return `${String(minutes).padStart(2, '0')}${String(secs).padStart(2, '0')}`;
+  return {
+    minutes,
+    seconds: secs,
+    minuteDigits: String(minutes),
+    secondDigits: String(secs).padStart(2, '0'),
+  };
 }
 
 interface SegmentDisplayProps {
@@ -48,19 +53,24 @@ interface SegmentDisplayProps {
 }
 
 export function SegmentDisplay({ seconds, colonBlink = false, dim = false, className }: SegmentDisplayProps) {
-  const digits = displayDigits(seconds);
-  const label = `${Math.floor(seconds / 60)} minutes ${Math.floor(seconds % 60)} seconds`;
+  const { minutes, seconds: secs, minuteDigits, secondDigits } = displayTimeParts(seconds);
+  const digits = `${minuteDigits}${secondDigits}`;
+  const fourDigits = minuteDigits.length > 1;
+  /* Classic WinAmp time: 0:51 with one minute digit, 12:34 with two. */
+  const positions = fourDigits ? [1, 1 + DIGIT_WIDTH + 4, 63, 87] : [15, 51, 75];
+  const colonX = fourDigits ? 55 : 43;
+  const label = `${minutes} minutes ${secs} seconds`;
   return (
     <svg
       className={cn('segment-display', dim && 'is-dim', className)}
-      viewBox="0 0 116 42"
+      viewBox="0 0 112 42"
       role="img"
       aria-label={`Elapsed time ${label}`}
     >
       {digits.split('').map((digit, digitIndex) => {
         const active = DIGIT_SEGMENTS[digit] ?? [];
         return (
-          <g key={digitIndex} transform={`translate(${DIGIT_X[digitIndex]} 0) skewX(-7)`}>
+          <g key={digitIndex} transform={`translate(${positions[digitIndex]} 0) skewX(-7)`}>
             {SEGMENT_KEYS.map((key) => {
               const [x1, y1, x2, y2] = SEGMENT_LINES[key];
               return (
@@ -80,15 +90,13 @@ export function SegmentDisplay({ seconds, colonBlink = false, dim = false, class
                 return <line key={key} x1={x1} y1={y1} x2={x2} y2={y2} />;
               })}
             </g>
-            {digitIndex === 1 && (
-              <g className={cn('seg-colon', colonBlink && 'is-blinking')}>
-                <circle cx={53.5} cy={11} r={2.5} />
-                <circle cx={53.5} cy={29} r={2.5} />
-              </g>
-            )}
           </g>
         );
       })}
+      <g transform={`translate(${colonX} 0) skewX(-7)`} className={cn('seg-colon', colonBlink && 'is-blinking')}>
+        <circle cx={0} cy={11} r={2.5} />
+        <circle cx={0} cy={29} r={2.5} />
+      </g>
     </svg>
   );
 }
@@ -297,20 +305,23 @@ export function RetroSlider({
 export function TitleBar({
   icon,
   title,
-  subtitle,
   actions,
 }: {
   icon?: ReactNode;
   title: string;
-  subtitle?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <div className="win-titlebar">
-      {icon && <span className="win-titlebar-icon">{icon}</span>}
+      <div className="win-titlebar-side win-titlebar-left">
+        {icon && <span className="win-titlebar-icon">{icon}</span>}
+        <span className="win-titlebar-rule" aria-hidden="true" />
+      </div>
       <span className="win-titlebar-title">{title}</span>
-      {subtitle && <span className="win-titlebar-sub">{subtitle}</span>}
-      {actions && <div className="win-titlebar-actions">{actions}</div>}
+      <div className="win-titlebar-side win-titlebar-right">
+        <span className="win-titlebar-rule" aria-hidden="true" />
+        {actions && <div className="win-titlebar-actions">{actions}</div>}
+      </div>
     </div>
   );
 }

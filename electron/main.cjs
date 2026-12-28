@@ -46,7 +46,7 @@ const ALLOWED_ENDPOINTS = new Set([
 ]);
 const AUX_ROLES = ['library', 'playlist', 'equalizer'];
 const PLAYER_COMPACT_WIDTH = 392;
-const PLAYER_COMPACT_HEIGHT = 370;
+const PLAYER_COMPACT_HEIGHT = 288;
 const EQUALIZER_WIDTH = 392;
 const EQUALIZER_HEIGHT = 248;
 const CONNECT_MIN_WIDTH = 940;
@@ -964,7 +964,7 @@ function createAuxWindow(role) {
     resizable: !fixed,
     maximizable: role === 'library',
     fullscreenable: false,
-    backgroundColor: role === 'library' ? '#0b4f58' : role === 'playlist' ? '#030b0f' : '#c6c4bc',
+    backgroundColor: role === 'library' ? '#171728' : role === 'playlist' ? '#050508' : '#343457',
     title: `${APP_NAME} - ${role === 'library' ? 'Library' : role === 'playlist' ? 'Playlist' : 'Equalizer'}`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: webPreferences(),
@@ -1047,7 +1047,7 @@ function enterDesktopMode() {
   mainWindow.setBounds(bounds);
   mainWindow.setResizable(false);
   mainWindow.setMaximizable(false);
-  mainWindow.setBackgroundColor('#c6c4bc');
+  mainWindow.setBackgroundColor('#343457');
   mainWindow.show();
   applyAuxVisibility();
 }
@@ -1062,7 +1062,7 @@ function enterConnectMode() {
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   mainWindow.setMinimumSize(CONNECT_MIN_WIDTH, CONNECT_MIN_HEIGHT);
   mainWindow.setBounds(connectWindowBounds());
-  mainWindow.setBackgroundColor('#0b4f58');
+  mainWindow.setBackgroundColor('#171728');
   mainWindow.show();
   mainWindow.focus();
 }
@@ -1080,7 +1080,7 @@ function createPlayerWindow() {
     resizable: !desktopMode,
     maximizable: !desktopMode,
     fullscreenable: false,
-    backgroundColor: desktopMode ? '#c6c4bc' : '#0b4f58',
+    backgroundColor: desktopMode ? '#343457' : '#171728',
     title: `${APP_NAME} - Player`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: webPreferences(),
