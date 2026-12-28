@@ -26,8 +26,8 @@ const VU_MARKS: ReadonlyArray<{ value: number; fraction: number }> = [
 ];
 const VU_MINOR_TICKS = [-18, -16, -14, -12, -8.5, -6, -4, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5];
 
-/* 0 VU sits at -20 dBFS RMS, a common digital calibration, so real music moves well across the face. */
-const VU_ZERO_REFERENCE_DB = -20;
+/* 0 VU sits at -10 dBFS RMS so normal music moves across the face instead of pinning. */
+const VU_ZERO_REFERENCE_DB = -10;
 /* The lamp lights near full scale, even at the default 80% player volume. */
 const VU_PEAK_LAMP_LEVEL = 0.925;
 const VU_PEAK_HOLD_SECONDS = 1.15;
