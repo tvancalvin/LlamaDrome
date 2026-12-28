@@ -8,6 +8,7 @@ import {
   Radio,
   Search,
   Server,
+  Sparkles,
   Tags,
   Users,
   X,
@@ -38,12 +39,13 @@ import { RadioView } from './RadioView';
 import { PlaylistsView } from './PlaylistsView';
 import { PlaylistDetailView } from './PlaylistDetailView';
 import { PlaylistPicker } from './PlaylistPicker';
+import { SmartViewsView } from './SmartViewsView';
 import { SearchView } from './SearchView';
 
 type ToastTone = 'info' | 'error' | 'success';
 type ToastFn = (message: string, tone?: ToastTone) => void;
 
-type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'playlists' | 'genres' | 'radio';
+type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'playlists' | 'smart' | 'genres' | 'radio';
 
 type LibraryView =
   | { kind: RootKind }
@@ -59,6 +61,7 @@ const NAV_ITEMS: Array<{ kind: RootKind; label: string; icon: ReactNode }> = [
   { kind: 'songs', label: 'Tracks', icon: <Music size={17} /> },
   { kind: 'favorites', label: 'Favorites', icon: <Heart size={17} /> },
   { kind: 'playlists', label: 'Playlists', icon: <ListMusic size={17} /> },
+  { kind: 'smart', label: 'Smart Views', icon: <Sparkles size={17} /> },
   { kind: 'radio', label: 'Radio', icon: <Radio size={17} /> },
   { kind: 'genres', label: 'Genres', icon: <Tags size={17} /> },
 ];
@@ -337,6 +340,16 @@ export function LibraryWindow({
             onOpenPlaylist={openPlaylist}
             onOpenSettings={onOpenSettings}
             onToast={onToast}
+          />
+        );
+      case 'smart':
+        return (
+          <SmartViewsView
+            api={api}
+            player={player}
+            onOpenSettings={onOpenSettings}
+            onToast={onToast}
+            onAddToPlaylist={openPlaylistPicker}
           />
         );
       case 'genres':

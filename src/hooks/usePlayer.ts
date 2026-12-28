@@ -1348,6 +1348,18 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setSettings((s) => ({ ...s, shuffle: !s.shuffle }));
   }, [cancelPreload]);
 
+  const setShuffle = useCallback(
+    (value: boolean) => {
+      const cur = indexRef.current;
+      playedRef.current = new Set(cur >= 0 ? [cur] : []);
+      historyRef.current = [];
+      autoDjAttemptRef.current = '';
+      cancelPreload();
+      setSettings((s) => (s.shuffle === value ? s : { ...s, shuffle: value }));
+    },
+    [cancelPreload],
+  );
+
   const cycleRepeat = useCallback(() => {
     const cur = indexRef.current;
     playedRef.current = new Set(cur >= 0 ? [cur] : []);
@@ -1359,6 +1371,18 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off',
     }));
   }, [cancelPreload]);
+
+  const setRepeat = useCallback(
+    (value: RepeatMode) => {
+      const cur = indexRef.current;
+      playedRef.current = new Set(cur >= 0 ? [cur] : []);
+      historyRef.current = [];
+      autoDjAttemptRef.current = '';
+      cancelPreload();
+      setSettings((s) => (s.repeat === value ? s : { ...s, repeat: value }));
+    },
+    [cancelPreload],
+  );
 
   const toggleAutoDj = useCallback(() => {
     autoDjAttemptRef.current = '';
@@ -1667,7 +1691,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setBalance,
     toggleMute,
     toggleShuffle,
+    setShuffle,
     cycleRepeat,
+    setRepeat,
     toggleAutoDj,
     cycleCrossfade,
     setEqEnabled,

@@ -9,7 +9,9 @@ const {
   app,
   BrowserWindow,
   Menu,
+  Tray,
   ipcMain,
+  nativeImage,
   safeStorage,
   screen,
 } = require('electron');
@@ -98,7 +100,9 @@ const PLAYER_COMMAND_TYPES = new Set([
   'setBalance',
   'toggleMute',
   'toggleShuffle',
+  'setShuffle',
   'cycleRepeat',
+  'setRepeat',
   'toggleAutoDj',
   'cycleCrossfade',
   'setEqEnabled',
@@ -126,6 +130,10 @@ let auxWindows = { library: null, playlist: null, equalizer: null, visualizer: n
 let windowStates = {};
 let windowSaveTimer = null;
 let pendingFocusRole = null;
+let tray = null;
+let hiddenToTray = false;
+let mprisPlayer = null;
+let mprisCurrentTrackId = '';
 
 app.setName(APP_NAME);
 
@@ -766,7 +774,11 @@ function registerIpc() {
       const win = auxWindows[role];
       if (win && !win.isDestroyed()) win.webContents.send('winamp:player-state', message);
     }
-    if (message.kind === 'full') applyAuxVisibility();
+    if (message.kind === 'full') {
+      applyAuxVisibility();
+      refreshTrayMenu();
+      updateMprisFromState(lastPlayerState);
+    }
   });
 
   ipcMain.on('winamp:player-command', (_event, command) => {
@@ -856,6 +868,7 @@ function registerIpc() {
     clearSavedAuth();
     broadcastAuth();
     enterConnectMode();
+    refreshTrayMenu();
     return { ok: true };
   });
 
@@ -1113,6 +1126,244 @@ function forwardPlayerCommand(command) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* System tray and MPRIS desktop controls                              */
+/* ------------------------------------------------------------------ */
+
+function showAllWindows() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady()) {
+      desktopMode = Boolean(currentAuth);
+      hiddenToTray = false;
+      createPlayerWindow();
+    }
+    return;
+  }
+  hiddenToTray = false;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (desktopMode && currentAuth) applyAuxVisibility();
+}
+
+function hideAllToTray() {
+  hiddenToTray = true;
+  for (const role of AUX_ROLES) {
+    const win = auxWindows[role];
+    if (win && !win.isDestroyed()) win.hide();
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  try {
+    const queue = lastPlayerState && Array.isArray(lastPlayerState.queue) ? lastPlayerState.queue : [];
+    const index = lastPlayerState && Number.isInteger(lastPlayerState.index) ? lastPlayerState.index : -1;
+    const song = index >= 0 && index < queue.length ? queue[index] : null;
+    const playing = Boolean(song && lastPlayerState.isPlaying);
+    const template = [];
+    if (song) {
+      const label = `${playing ? 'Now Playing' : 'Paused'}: ${song.title} - ${song.artist}`;
+      template.push({ label: label.slice(0, 64), enabled: false }, { type: 'separator' });
+    }
+    template.push({ label: 'Show LlamaDrome', click: () => showAllWindows() });
+    if (currentAuth) {
+      template.push(
+        { type: 'separator' },
+        { label: playing ? 'Pause' : 'Play', click: () => forwardPlayerCommand({ type: 'playPauseOrMix' }) },
+        { label: 'Next Track', click: () => forwardPlayerCommand({ type: 'nextOrMix' }) },
+        { label: 'Previous Track', click: () => forwardPlayerCommand({ type: 'previous' }) },
+      );
+    }
+    template.push(
+      { type: 'separator' },
+      {
+        label: 'Quit LlamaDrome',
+        click: () => {
+          quitting = true;
+          app.quit();
+        },
+      },
+    );
+    tray.setContextMenu(Menu.buildFromTemplate(template));
+  } catch (error) {
+    console.error('Could not update tray menu:', error);
+  }
+}
+
+function setupTray() {
+  if (process.platform !== 'linux' || tray) return;
+  try {
+    const iconPath = path.join(__dirname, 'assets', 'icon.png');
+    const icon = nativeImage.createFromPath(iconPath);
+    if (icon.isEmpty()) return;
+    tray = new Tray(icon.resize({ width: 24, height: 24 }));
+    tray.setToolTip(APP_NAME);
+    tray.on('click', () => showAllWindows());
+    tray.on('double-click', () => showAllWindows());
+    refreshTrayMenu();
+  } catch (error) {
+    console.error('Could not create tray icon:', error);
+    tray = null;
+  }
+}
+
+function mprisTrackPath(songId) {
+  if (!mprisPlayer) return '';
+  const hex = Array.from(Buffer.from(String(songId || ''), 'utf8'))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+  return mprisPlayer.objectPath(`track/t${hex.slice(0, 120) || 'unknown'}`);
+}
+
+function updateMprisFromState(state) {
+  if (!mprisPlayer) return;
+  try {
+    const queue = state && Array.isArray(state.queue) ? state.queue : [];
+    const index = state && Number.isInteger(state.index) ? state.index : -1;
+    const song = index >= 0 && index < queue.length ? queue[index] : null;
+    if (state) {
+      const volume = Number(state.volume);
+      mprisPlayer.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, state.muted ? 0 : volume)) : 0;
+      mprisPlayer.shuffle = Boolean(state.shuffle);
+      mprisPlayer.loopStatus = state.repeat === 'one' ? 'Track' : state.repeat === 'all' ? 'Playlist' : 'None';
+    }
+    if (!song) {
+      mprisCurrentTrackId = '';
+      mprisPlayer.metadata = {};
+      mprisPlayer.playbackStatus = 'Stopped';
+      mprisPlayer.canGoNext = false;
+      mprisPlayer.canGoPrevious = false;
+      mprisPlayer.canSeek = false;
+      return;
+    }
+    mprisCurrentTrackId = mprisTrackPath(song.id);
+    const metadata = {
+      'mpris:trackid': mprisCurrentTrackId,
+      'xesam:title': song.title || 'Untitled',
+      'xesam:artist': [song.artist || 'Unknown Artist'],
+      'xesam:album': song.album || 'Unknown Album',
+    };
+    if (Number(song.duration) > 0) metadata['mpris:length'] = Math.round(Number(song.duration) * 1e6);
+    const coverId = song.coverArt || song.albumId;
+    if (mediaBase && coverId) {
+      metadata['mpris:artUrl'] = `${mediaBase}/cover?id=${encodeURIComponent(coverId)}&size=512`;
+    }
+    mprisPlayer.metadata = metadata;
+    mprisPlayer.playbackStatus = state.isPlaying ? 'Playing' : 'Paused';
+    mprisPlayer.canGoNext = true;
+    mprisPlayer.canGoPrevious = true;
+    mprisPlayer.canSeek = !song.radioStationId;
+  } catch (error) {
+    console.error('Could not update MPRIS state:', error);
+  }
+}
+
+function setupMpris() {
+  if (process.platform !== 'linux') return;
+  try {
+    const mprisModule = require('mpris-service');
+    const Player = typeof mprisModule === 'function' ? mprisModule : mprisModule.default;
+    if (typeof Player !== 'function') return;
+    const player = Player({
+      name: 'llamadrome',
+      identity: APP_NAME,
+      desktopEntry: 'llamadrome',
+      supportedUriSchemes: [],
+      supportedMimeTypes: ['audio/flac', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/webm'],
+      supportedInterfaces: ['player'],
+    });
+    mprisPlayer = player;
+    player.getPosition = () => {
+      const time = Number(lastPlayerState && lastPlayerState.currentTime);
+      return Math.max(0, Math.floor((Number.isFinite(time) ? time : 0) * 1000000));
+    };
+    player.on('raise', () => showAllWindows());
+    player.on('quit', () => {
+      quitting = true;
+      app.quit();
+    });
+    player.on('playpause', () => {
+      if (currentAuth) forwardPlayerCommand({ type: 'playPauseOrMix' });
+    });
+    player.on('play', () => {
+      if (!currentAuth) return;
+      const queue = lastPlayerState && Array.isArray(lastPlayerState.queue) ? lastPlayerState.queue : [];
+      const index = lastPlayerState && Number.isInteger(lastPlayerState.index) ? lastPlayerState.index : -1;
+      const hasTrack = index >= 0 && index < queue.length;
+      if (!hasTrack) forwardPlayerCommand({ type: 'playPauseOrMix' });
+      else if (!lastPlayerState.isPlaying) forwardPlayerCommand({ type: 'togglePlay' });
+    });
+    player.on('pause', () => {
+      if (currentAuth) forwardPlayerCommand({ type: 'pauseIfPlaying' });
+    });
+    player.on('stop', () => {
+      if (currentAuth) forwardPlayerCommand({ type: 'stop' });
+    });
+    player.on('next', () => {
+      if (currentAuth) forwardPlayerCommand({ type: 'nextOrMix' });
+    });
+    player.on('previous', () => {
+      if (currentAuth) forwardPlayerCommand({ type: 'previous' });
+    });
+    player.on('seek', (offset) => {
+      if (!currentAuth || !lastPlayerState) return;
+      const currentUs = Math.max(0, Math.floor((Number(lastPlayerState.currentTime) || 0) * 1000000));
+      const durationUs = Math.max(0, Math.floor((Number(lastPlayerState.duration) || 0) * 1000000));
+      const rawNext = currentUs + Math.round(Number(offset) || 0);
+      const nextUs = durationUs > 0 ? Math.min(durationUs, Math.max(0, rawNext)) : Math.max(0, rawNext);
+      forwardPlayerCommand({ type: 'seek', seconds: nextUs / 1000000 });
+      try {
+        player.seeked(nextUs);
+      } catch {
+        /* ignore */
+      }
+    });
+    player.on('position', (event) => {
+      if (!currentAuth || !lastPlayerState || !event || event.trackId !== mprisCurrentTrackId) return;
+      const positionUs = Math.max(0, Math.round(Number(event.position) || 0));
+      const durationUs = Math.max(0, Math.floor((Number(lastPlayerState.duration) || 0) * 1000000));
+      const nextUs = durationUs > 0 ? Math.min(durationUs, positionUs) : positionUs;
+      forwardPlayerCommand({ type: 'seek', seconds: nextUs / 1000000 });
+      try {
+        player.seeked(nextUs);
+      } catch {
+        /* ignore */
+      }
+    });
+    player.on('volume', (volume) => {
+      if (!currentAuth) return;
+      const value = Math.min(1, Math.max(0, Number(volume) || 0));
+      forwardPlayerCommand({ type: 'setVolume', value });
+      player.volume = value;
+    });
+    player.on('shuffle', (value) => {
+      if (!currentAuth) return;
+      const next = Boolean(value);
+      if (lastPlayerState && Boolean(lastPlayerState.shuffle) !== next) {
+        forwardPlayerCommand({ type: 'setShuffle', value: next });
+      }
+      player.shuffle = next;
+    });
+    player.on('loopStatus', (value) => {
+      if (!currentAuth) return;
+      if (value !== 'None' && value !== 'Track' && value !== 'Playlist') return;
+      const next = value === 'Track' ? 'one' : value === 'Playlist' ? 'all' : 'off';
+      if (lastPlayerState && lastPlayerState.repeat !== next) {
+        forwardPlayerCommand({ type: 'setRepeat', value: next });
+      }
+      player.loopStatus = value;
+    });
+    player.on('error', (error) => {
+      console.error('MPRIS error:', error);
+    });
+  } catch (error) {
+    console.error('Could not start MPRIS service:', error);
+    mprisPlayer = null;
+  }
+}
+
 function broadcastAuth() {
   const payload = { auth: publicAuth(currentAuth), info: currentServerInfo };
   for (const win of [mainWindow, auxWindows.library, auxWindows.playlist, auxWindows.equalizer, auxWindows.visualizer]) {
@@ -1152,7 +1403,7 @@ function createAuxWindow(role) {
   attachWindowTracking(role, win);
   win.once('ready-to-show', () => {
     if (win.isDestroyed() || auxWindows[role] !== win) return;
-    if (desktopMode && currentAuth && roleFlag(role)) {
+    if (desktopMode && currentAuth && roleFlag(role) && !hiddenToTray) {
       if (pendingFocusRole === role) {
         pendingFocusRole = null;
         win.show();
@@ -1192,6 +1443,7 @@ function createAuxWindow(role) {
 }
 
 function applyAuxVisibility() {
+  if (hiddenToTray) return;
   if (!desktopMode || !currentAuth || !lastPlayerState) {
     for (const role of AUX_ROLES) {
       const win = auxWindows[role];
@@ -1231,6 +1483,7 @@ function destroyAuxWindows() {
 
 function enterDesktopMode() {
   desktopMode = true;
+  hiddenToTray = false;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const bounds = resolveRoleBounds('player');
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
@@ -1242,12 +1495,16 @@ function enterDesktopMode() {
   mainWindow.setBackgroundColor('#343457');
   mainWindow.show();
   applyAuxVisibility();
+  refreshTrayMenu();
 }
 
 function enterConnectMode() {
   desktopMode = false;
+  hiddenToTray = false;
   lastPlayerState = null;
   destroyAuxWindows();
+  updateMprisFromState(null);
+  refreshTrayMenu();
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setResizable(true);
   mainWindow.setMaximizable(true);
@@ -1282,7 +1539,14 @@ function createPlayerWindow() {
   attachWindowSecurity(mainWindow);
   attachWindowTracking('player', mainWindow);
   mainWindow.once('ready-to-show', () => {
-    if (mainWindow) mainWindow.show();
+    if (mainWindow && !hiddenToTray) mainWindow.show();
+  });
+  mainWindow.on('close', (event) => {
+    if (quitting) return;
+    if (desktopMode && currentAuth && tray) {
+      event.preventDefault();
+      hideAllToTray();
+    }
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -1300,15 +1564,7 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const windows = [mainWindow, ...AUX_ROLES.map((role) => auxWindows[role])];
-    for (const win of windows) {
-      if (!win || win.isDestroyed()) continue;
-      if (win === mainWindow || win.isVisible()) {
-        if (win.isMinimized()) win.restore();
-        win.show();
-      }
-    }
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+    showAllWindows();
   });
 
   app.whenReady().then(async () => {
@@ -1321,21 +1577,34 @@ if (!gotSingleInstanceLock) {
       console.error('Could not start media bridge:', error);
     }
     registerIpc();
+    setupTray();
+    setupMpris();
     createPlayerWindow();
 
     app.on('activate', () => {
-      if (!mainWindow || mainWindow.isDestroyed()) createPlayerWindow();
+      showAllWindows();
     });
   });
 
   app.on('before-quit', () => {
     quitting = true;
     persistWindowStates();
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        /* ignore */
+      }
+      tray = null;
+    }
+    mprisPlayer = null;
     destroyAuxWindows();
     if (mediaServer) mediaServer.close();
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (process.platform === 'darwin') return;
+    if (tray && desktopMode && currentAuth && !quitting) return;
+    app.quit();
   });
 }

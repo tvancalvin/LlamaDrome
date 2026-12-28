@@ -25,6 +25,9 @@ export interface Song {
   bitRate?: number;
   suffix?: string;
   playCount?: number;
+  lastPlayed?: string;
+  created?: string;
+  userRating?: number;
   radioStationId?: string;
 }
 
@@ -254,7 +257,9 @@ export type PlayerCommand =
   | { type: 'setBalance'; value: number }
   | { type: 'toggleMute' }
   | { type: 'toggleShuffle' }
+  | { type: 'setShuffle'; value: boolean }
   | { type: 'cycleRepeat' }
+  | { type: 'setRepeat'; value: RepeatMode }
   | { type: 'toggleAutoDj' }
   | { type: 'cycleCrossfade' }
   | { type: 'setEqEnabled'; value: boolean }

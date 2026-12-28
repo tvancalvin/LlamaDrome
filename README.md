@@ -20,6 +20,9 @@ These screenshots use a demo library and a local demo server.
 
 - Streams music and cover art from your Navidrome server through a local-only bridge.
 - Library window with albums, artists, tracks, genres, search, favorites, Navidrome playlists, Internet Radio, and detail views. Create, rename, and delete playlists, and add or remove tracks.
+- Full playlist editor for Navidrome playlists: drag to reorder, Alt+Up/Down to move a focused row, sort controls, multi-select for bulk remove, and multi-select add.
+- Smart Views in the Library: built-in automatic views such as Never played, Recently played, Top rated, Most played, Long songs, and Added this month. Save any view as a named smart playlist that follows its rule as your library changes.
+- System tray icon and MPRIS media controls. Closing the Player hides the windows to the tray and keeps playback running. Control playback, view track info and cover art, and show the windows from the tray menu, GNOME/KDE media widgets, the lock screen, or KDE Connect.
 - Gapless playback between tracks. Use the **XFADE** button on the Player to add a 2, 4, 6, or 8 second crossfade.
 - **AUTO DJ** on the Player adds similar tracks from Navidrome when the queue ends. It does not run for radio or repeat one.
 - Internet Radio in the Library lists the radio stations from Navidrome and plays them through the local bridge.
@@ -72,7 +75,7 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
    - Example address: `https://music.example.com`
    - If you leave out `/navidrome` or port `4533`, the app tries the common Navidrome addresses for you.
 2. Turn on **Keep me signed in on this computer** to save a salted login token.
-3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them. Use **Playlists** in the Library to manage Navidrome playlists, or **Radio** to play Internet Radio stations from Navidrome.
+3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them. Use **Playlists** in the Library to manage Navidrome playlists, **Smart Views** for automatic views and saved rule-based smart playlists, or **Radio** to play Internet Radio stations from Navidrome.
 4. Use **AUTO DJ** and **XFADE** on the Player for hands-free playback. Radio streams show LIVE and cannot be seeked.
 5. In the Visualizer, pick a mode from the bottom bar or press `1`–`6`.
 

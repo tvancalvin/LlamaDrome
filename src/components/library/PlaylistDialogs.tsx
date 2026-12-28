@@ -50,6 +50,8 @@ interface PlaylistNameDialogProps {
   heading: string;
   description?: string;
   initialName?: string;
+  nameLabel?: string;
+  placeholder?: string;
   submitLabel: string;
   onSubmit: (name: string) => Promise<void>;
   onClose: () => void;
@@ -60,6 +62,8 @@ export function PlaylistNameDialog({
   heading,
   description,
   initialName = '',
+  nameLabel = 'PLAYLIST NAME',
+  placeholder = 'Late night mix',
   submitLabel,
   onSubmit,
   onClose,
@@ -74,7 +78,7 @@ export function PlaylistNameDialog({
     if (busy) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('Enter a playlist name.');
+      setError('Enter a name.');
       return;
     }
     setBusy(true);
@@ -96,7 +100,7 @@ export function PlaylistNameDialog({
         </div>
         <div className="retro-field">
           <label className="retro-label" htmlFor={inputId}>
-            PLAYLIST NAME
+            {nameLabel}
           </label>
           <input
             id={inputId}
@@ -108,7 +112,7 @@ export function PlaylistNameDialog({
               if (error) setError(null);
             }}
             maxLength={120}
-            placeholder="Late night mix"
+            placeholder={placeholder}
             autoFocus
             autoComplete="off"
             spellCheck={false}

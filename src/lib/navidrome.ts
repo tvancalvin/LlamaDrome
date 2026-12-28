@@ -58,6 +58,7 @@ function mapSong(raw: Raw): Song {
   const year = asNumber(raw.year);
   const bitRate = asNumber(raw.bitRate);
   const playCount = asNumber(raw.playCount);
+  const userRating = asNumber(raw.userRating ?? raw.rating);
   const albumId = raw.albumId ? String(raw.albumId) : raw.parent ? String(raw.parent) : undefined;
   return {
     id: String(raw.id ?? ''),
@@ -76,6 +77,9 @@ function mapSong(raw: Raw): Song {
     bitRate: bitRate > 0 ? bitRate : undefined,
     suffix: asString(raw.suffix) || undefined,
     playCount: playCount > 0 ? playCount : undefined,
+    lastPlayed: asString(raw.lastPlayed) || undefined,
+    created: asString(raw.created) || undefined,
+    userRating: userRating > 0 ? userRating : undefined,
   };
 }
 

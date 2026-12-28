@@ -176,9 +176,23 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     send({ type: 'toggleShuffle' });
   }, [send]);
 
+  const setShuffle = useCallback(
+    (value: boolean) => {
+      send({ type: 'setShuffle', value });
+    },
+    [send],
+  );
+
   const cycleRepeat = useCallback(() => {
     send({ type: 'cycleRepeat' });
   }, [send]);
+
+  const setRepeat = useCallback(
+    (value: PlayerSnapshot['repeat']) => {
+      send({ type: 'setRepeat', value });
+    },
+    [send],
+  );
 
   const toggleAutoDj = useCallback(() => {
     send({ type: 'toggleAutoDj' });
@@ -323,7 +337,9 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     setBalance,
     toggleMute,
     toggleShuffle,
+    setShuffle,
     cycleRepeat,
+    setRepeat,
     toggleAutoDj,
     cycleCrossfade,
     setEqEnabled,

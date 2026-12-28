@@ -158,8 +158,14 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         case 'toggleShuffle':
           p.toggleShuffle();
           break;
+        case 'setShuffle':
+          p.setShuffle(command.value);
+          break;
         case 'cycleRepeat':
           p.cycleRepeat();
+          break;
+        case 'setRepeat':
+          p.setRepeat(command.value);
           break;
         case 'toggleAutoDj':
           p.toggleAutoDj();
