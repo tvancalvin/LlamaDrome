@@ -14,6 +14,7 @@ interface AlbumDetailViewProps {
   onOpenArtist: (artistId: string) => void;
   onOpenSettings: () => void;
   onToast: (message: string, tone?: 'info' | 'error' | 'success') => void;
+  onAddToPlaylist?: (song: Song) => void;
 }
 
 export function AlbumDetailView({
@@ -24,6 +25,7 @@ export function AlbumDetailView({
   onOpenArtist,
   onOpenSettings,
   onToast,
+  onAddToPlaylist,
 }: AlbumDetailViewProps) {
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -205,6 +207,7 @@ export function AlbumDetailView({
             onPlay={(index) => player.playSongs(album.songs, index)}
             onToggleStar={(song, index) => void toggleSongStar(song, index)}
             onAdd={addSong}
+            onAddToPlaylist={onAddToPlaylist}
             trackNumbers
           />
         )}

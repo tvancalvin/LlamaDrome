@@ -5,7 +5,8 @@ LlamaDrome is a classic WinAmp-style desktop music player for [Navidrome](https:
 ## Features
 
 - Streams music and cover art from your Navidrome server through a local-only bridge.
-- Library window with albums, artists, tracks, genres, search, favorites, and detail views.
+- Library window with albums, artists, tracks, genres, search, favorites, Navidrome playlists, and detail views. Create, rename, and delete playlists, and add or remove tracks.
+- The queue and current playback position are saved on this computer and restored paused after a restart.
 - 10-band graphic equalizer with presets, preamp, and enable toggle.
 - Playlist window with queue controls and track playback. Repeat modes and shuffle are on the Player.
 - Visualizer window with a spectrum analyzer, oscilloscope, peak meter, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. It has its own resizable window.
@@ -54,7 +55,7 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
    - Example address: `https://music.example.com`
    - If you leave out `/navidrome` or port `4533`, the app tries the common Navidrome addresses for you.
 2. Turn on **Keep me signed in on this computer** to save a salted login token.
-3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them.
+3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them. Use **Playlists** in the Library to manage Navidrome playlists.
 4. In the Visualizer, pick a mode from the bottom bar or press `1`–`6`.
 
 ### Keyboard shortcuts

@@ -10,6 +10,9 @@ import type {
   Genre,
   HomeData,
   MusicSource,
+  Playlist,
+  PlaylistChanges,
+  PlaylistDetail,
   SearchResults,
   ServerInfo,
   Song,
@@ -100,6 +103,22 @@ function mapArtist(raw: Raw): Artist {
     coverArt: raw.coverArt ? String(raw.coverArt) : undefined,
     albumCount: asNumber(raw.albumCount),
     starred: Boolean(raw.starred),
+  };
+}
+
+function mapPlaylist(raw: Raw): Playlist {
+  return {
+    id: String(raw.id ?? ''),
+    name: asString(raw.name, 'Untitled Playlist'),
+    comment: asString(raw.comment) || undefined,
+    owner: asString(raw.owner),
+    public: Boolean(raw.public),
+    songCount: asNumber(raw.songCount),
+    duration: asNumber(raw.duration),
+    created: asString(raw.created) || undefined,
+    changed: asString(raw.changed) || undefined,
+    coverArt: raw.coverArt ? String(raw.coverArt) : undefined,
+    readonly: Boolean(raw.readonly),
   };
 }
 
@@ -237,6 +256,50 @@ export class NavidromeClient implements MusicSource {
       artists: asArray<Raw>(starred.artist).map(mapArtist),
       songs: asArray<Raw>(starred.song).map(mapSong),
     };
+  }
+
+  async getPlaylists(): Promise<Playlist[]> {
+    const body = await this.call<Raw>('getPlaylists');
+    return asArray<Raw>(body.playlists?.playlist)
+      .map(mapPlaylist)
+      .filter((playlist) => playlist.id.length > 0);
+  }
+
+  async getPlaylist(id: string): Promise<PlaylistDetail> {
+    const body = await this.call<Raw>('getPlaylist', { id });
+    const raw = body.playlist;
+    if (!raw) throw new NavidromeError({ kind: 'api', code: 70, message: 'That playlist is no longer on your server.' });
+    return {
+      ...mapPlaylist(raw),
+      songs: asArray<Raw>(raw.entry).map(mapSong),
+    };
+  }
+
+  async createPlaylist(name: string, songIds: string[] = []): Promise<Playlist> {
+    const body = await this.call<Raw>('createPlaylist', {
+      name,
+      songId: songIds.length > 0 ? songIds : undefined,
+    });
+    return mapPlaylist(body.playlist ?? { name, songCount: songIds.length });
+  }
+
+  async updatePlaylist(id: string, changes: PlaylistChanges): Promise<void> {
+    const params: ApiParams = {
+      playlistId: id,
+      name: changes.name,
+      comment: changes.comment,
+      public: changes.public,
+      songIdToAdd: changes.addSongIds && changes.addSongIds.length > 0 ? changes.addSongIds : undefined,
+      songIndexToRemove:
+        changes.removeIndices && changes.removeIndices.length > 0
+          ? changes.removeIndices.map(String)
+          : undefined,
+    };
+    await this.call('updatePlaylist', params);
+  }
+
+  async deletePlaylist(id: string): Promise<void> {
+    await this.call('deletePlaylist', { id });
   }
 
   async getGenres(): Promise<Genre[]> {

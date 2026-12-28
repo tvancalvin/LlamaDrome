@@ -2,11 +2,13 @@ import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
+  ListPlus,
   Play,
   Plus,
   RotateCcw,
   Server,
   Star,
+  X,
 } from 'lucide-react';
 import type { Album, Artist, MusicSource, Song } from '../../types';
 import { cn, formatCount, formatTime, pad2 } from '../../lib/format';
@@ -247,6 +249,8 @@ interface TrackTableProps {
   onPlay: (index: number) => void;
   onToggleStar?: (song: Song, index: number) => void;
   onAdd?: (song: Song) => void;
+  onAddToPlaylist?: (song: Song, index: number) => void;
+  onRemove?: (song: Song, index: number) => void;
   showArtist?: boolean;
   showAlbum?: boolean;
   trackNumbers?: boolean;
@@ -260,19 +264,22 @@ export function TrackTable({
   onPlay,
   onToggleStar,
   onAdd,
+  onAddToPlaylist,
+  onRemove,
   showArtist = false,
   showAlbum = false,
   trackNumbers = false,
   startNumber = 0,
 }: TrackTableProps) {
-  const hasActions = Boolean(onToggleStar || onAdd);
+  const actionCount = [onToggleStar, onAdd, onAddToPlaylist, onRemove].filter(Boolean).length;
+  const hasActions = actionCount > 0;
   const columns = [
     '38px',
     'minmax(0, 1.7fr)',
     showArtist ? 'minmax(0, 1fr)' : null,
     showAlbum ? 'minmax(0, 1.2fr)' : null,
     '56px',
-    hasActions ? '66px' : null,
+    hasActions ? `${actionCount * 29 + 4}px` : null,
   ]
     .filter(Boolean)
     .join(' ');
@@ -365,6 +372,34 @@ export function TrackTable({
                       title="Add to playlist"
                     >
                       <Plus size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                  {onAddToPlaylist && (
+                    <button
+                      type="button"
+                      className="track-action-btn playlist-btn"
+                      onClick={(event) => {
+                        stop(event);
+                        onAddToPlaylist(song, index);
+                      }}
+                      aria-label={`Add ${song.title} to a Navidrome playlist`}
+                      title="Add to Navidrome playlist"
+                    >
+                      <ListPlus size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                  {onRemove && (
+                    <button
+                      type="button"
+                      className="track-action-btn remove-btn"
+                      onClick={(event) => {
+                        stop(event);
+                        onRemove(song, index);
+                      }}
+                      aria-label={`Remove ${song.title} from this playlist`}
+                      title="Remove from playlist"
+                    >
+                      <X size={15} aria-hidden="true" />
                     </button>
                   )}
                 </div>

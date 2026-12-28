@@ -12,9 +12,10 @@ interface SongsViewProps {
   player: PlayerControls;
   onOpenSettings: () => void;
   onToast: (message: string, tone?: 'info' | 'error' | 'success') => void;
+  onAddToPlaylist?: (song: Song) => void;
 }
 
-export function SongsView({ api, player, onOpenSettings, onToast }: SongsViewProps) {
+export function SongsView({ api, player, onOpenSettings, onToast, onAddToPlaylist }: SongsViewProps) {
   const [songs, setSongs] = useState<Song[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +122,7 @@ export function SongsView({ api, player, onOpenSettings, onToast }: SongsViewPro
             onPlay={(index) => player.playSongs(songs, index)}
             onToggleStar={(song, index) => void toggleStar(song, index)}
             onAdd={addSong}
+            onAddToPlaylist={onAddToPlaylist}
             showArtist
             showAlbum
           />

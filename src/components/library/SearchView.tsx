@@ -29,6 +29,7 @@ interface SearchViewProps {
   onPlayAlbum: (album: Album) => void;
   onToggleStar: (song: Song, index: number) => void;
   onAdd: (song: Song) => void;
+  onAddToPlaylist?: (song: Song) => void;
   onOpenSettings: () => void;
 }
 
@@ -45,6 +46,7 @@ export function SearchView({
   onPlayAlbum,
   onToggleStar,
   onAdd,
+  onAddToPlaylist,
   onOpenSettings,
 }: SearchViewProps) {
   const total = results ? results.artists.length + results.albums.length + results.songs.length : 0;
@@ -135,6 +137,7 @@ export function SearchView({
                 onPlay={(index) => player.playSongs(results.songs, index)}
                 onToggleStar={onToggleStar}
                 onAdd={onAdd}
+                onAddToPlaylist={onAddToPlaylist}
                 showArtist
                 showAlbum
               />

@@ -89,6 +89,32 @@ export interface HomeData {
 
 export type StarKind = 'song' | 'album' | 'artist';
 
+export interface Playlist {
+  id: string;
+  name: string;
+  comment?: string;
+  owner: string;
+  public: boolean;
+  songCount: number;
+  duration: number;
+  created?: string;
+  changed?: string;
+  coverArt?: string;
+  readonly?: boolean;
+}
+
+export interface PlaylistDetail extends Playlist {
+  songs: Song[];
+}
+
+export interface PlaylistChanges {
+  name?: string;
+  comment?: string;
+  public?: boolean;
+  addSongIds?: string[];
+  removeIndices?: number[];
+}
+
 export interface MusicSource {
   getHome(): Promise<HomeData>;
   getAlbums(sort: AlbumSort, offset?: number, limit?: number): Promise<Album[]>;
@@ -97,6 +123,11 @@ export interface MusicSource {
   getArtist(id: string): Promise<ArtistDetail>;
   getSongs(offset: number, limit: number): Promise<Song[]>;
   getStarred(): Promise<{ albums: Album[]; artists: Artist[]; songs: Song[] }>;
+  getPlaylists(): Promise<Playlist[]>;
+  getPlaylist(id: string): Promise<PlaylistDetail>;
+  createPlaylist(name: string, songIds?: string[]): Promise<Playlist>;
+  updatePlaylist(id: string, changes: PlaylistChanges): Promise<void>;
+  deletePlaylist(id: string): Promise<void>;
   getGenres(): Promise<Genre[]>;
   getAlbumsByGenre(genre: string, offset?: number, limit?: number): Promise<Album[]>;
   search(query: string): Promise<SearchResults>;

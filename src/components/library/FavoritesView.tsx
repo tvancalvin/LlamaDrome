@@ -21,6 +21,7 @@ interface FavoritesViewProps {
   onPlayAlbum: (album: Album) => void;
   onOpenSettings: () => void;
   onToast: (message: string, tone?: 'info' | 'error' | 'success') => void;
+  onAddToPlaylist?: (song: Song) => void;
 }
 
 export function FavoritesView({
@@ -31,6 +32,7 @@ export function FavoritesView({
   onPlayAlbum,
   onOpenSettings,
   onToast,
+  onAddToPlaylist,
 }: FavoritesViewProps) {
   const [data, setData] = useState<FavoritesData | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -164,6 +166,7 @@ export function FavoritesView({
                     onPlay={(index) => player.playSongs(data.songs, index)}
                     onToggleStar={(song) => void toggleSongStar(song)}
                     onAdd={addSong}
+                    onAddToPlaylist={onAddToPlaylist}
                     showArtist
                     showAlbum
                   />

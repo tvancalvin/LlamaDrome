@@ -741,8 +741,14 @@
 .star-btn.is-on {
   color: var(--lcd-amber);
 }
-.add-btn:hover {
+.add-btn:hover,
+.playlist-btn:hover {
   color: var(--lcd-green);
+}
+.remove-btn:hover {
+  color: #ffb3a4;
+  background: rgba(255, 96, 72, 0.12);
+  border-color: rgba(255, 96, 72, 0.35);
 }
 
 /* Compact library layout -------------------------------------------- */
@@ -750,13 +756,14 @@
 @media (max-width: 1120px) {
   .track-head,
   .track-row {
-    grid-template-columns: 34px minmax(0, 1fr) 50px 62px;
+    grid-template-columns: 34px minmax(0, 1fr) 50px auto;
   }
   .col-artist,
   .col-album {
     display: none;
   }
 }
+
 
 /* Short windows: compact sidebar so every nav item and settings fit at minimum height. */
 @media (max-height: 560px) {

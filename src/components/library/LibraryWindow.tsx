@@ -3,6 +3,7 @@ import {
   Disc3,
   Heart,
   Home,
+  ListMusic,
   Music,
   Search,
   Server,
@@ -15,6 +16,7 @@ import type {
   Album,
   Artist,
   MusicSource,
+  Playlist,
   PublicAuth,
   SearchResults,
   ServerInfo,
@@ -31,18 +33,22 @@ import { AlbumDetailView } from './AlbumDetailView';
 import { SongsView } from './SongsView';
 import { FavoritesView } from './FavoritesView';
 import { GenresView } from './GenresView';
+import { PlaylistsView } from './PlaylistsView';
+import { PlaylistDetailView } from './PlaylistDetailView';
+import { PlaylistPicker } from './PlaylistPicker';
 import { SearchView } from './SearchView';
 
 type ToastTone = 'info' | 'error' | 'success';
 type ToastFn = (message: string, tone?: ToastTone) => void;
 
-type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'genres';
+type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'playlists' | 'genres';
 
 type LibraryView =
   | { kind: RootKind }
   | { kind: 'album'; id: string }
   | { kind: 'artist'; id: string }
-  | { kind: 'genre'; name: string };
+  | { kind: 'genre'; name: string }
+  | { kind: 'playlist'; id: string };
 
 const NAV_ITEMS: Array<{ kind: RootKind; label: string; icon: ReactNode }> = [
   { kind: 'home', label: 'Home', icon: <Home size={17} /> },
@@ -50,11 +56,14 @@ const NAV_ITEMS: Array<{ kind: RootKind; label: string; icon: ReactNode }> = [
   { kind: 'artists', label: 'Artists', icon: <Users size={17} /> },
   { kind: 'songs', label: 'Tracks', icon: <Music size={17} /> },
   { kind: 'favorites', label: 'Favorites', icon: <Heart size={17} /> },
+  { kind: 'playlists', label: 'Playlists', icon: <ListMusic size={17} /> },
   { kind: 'genres', label: 'Genres', icon: <Tags size={17} /> },
 ];
 
 function viewKey(view: LibraryView): string {
-  if (view.kind === 'album' || view.kind === 'artist') return `${view.kind}:${view.id}`;
+  if (view.kind === 'album' || view.kind === 'artist' || view.kind === 'playlist') {
+    return `${view.kind}:${view.id}`;
+  }
   if (view.kind === 'genre') return `genre:${view.name}`;
   return view.kind;
 }
@@ -82,6 +91,8 @@ export function LibraryWindow({
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchNonce, setSearchNonce] = useState(0);
+  const [playlistsNonce, setPlaylistsNonce] = useState(0);
+  const [playlistPickerSongs, setPlaylistPickerSongs] = useState<Song[] | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -180,6 +191,17 @@ export function LibraryWindow({
     },
     [pushView],
   );
+
+  const openPlaylist = useCallback(
+    (playlist: Playlist) => {
+      pushView({ kind: 'playlist', id: playlist.id });
+    },
+    [pushView],
+  );
+
+  const openPlaylistPicker = useCallback((song: Song) => {
+    setPlaylistPickerSongs([song]);
+  }, []);
 
   const playAlbum = useCallback(
     async (album: Album, shuffle = false) => {
@@ -281,7 +303,15 @@ export function LibraryWindow({
       case 'artists':
         return <ArtistsView api={api} onOpenArtist={openArtist} onOpenSettings={onOpenSettings} />;
       case 'songs':
-        return <SongsView api={api} player={player} onOpenSettings={onOpenSettings} onToast={onToast} />;
+        return (
+          <SongsView
+            api={api}
+            player={player}
+            onOpenSettings={onOpenSettings}
+            onToast={onToast}
+            onAddToPlaylist={openPlaylistPicker}
+          />
+        );
       case 'favorites':
         return (
           <FavoritesView
@@ -290,6 +320,18 @@ export function LibraryWindow({
             onOpenAlbum={openAlbum}
             onOpenArtist={openArtist}
             onPlayAlbum={(album) => void playAlbum(album)}
+            onOpenSettings={onOpenSettings}
+            onToast={onToast}
+            onAddToPlaylist={openPlaylistPicker}
+          />
+        );
+      case 'playlists':
+        return (
+          <PlaylistsView
+            api={api}
+            username={auth.username}
+            refreshKey={playlistsNonce}
+            onOpenPlaylist={openPlaylist}
             onOpenSettings={onOpenSettings}
             onToast={onToast}
           />
@@ -317,6 +359,7 @@ export function LibraryWindow({
           onPlayAlbum={(album) => void playAlbum(album)}
           onToggleStar={(song) => void toggleSearchStar(song)}
           onAdd={addSong}
+          onAddToPlaylist={openPlaylistPicker}
           onOpenSettings={onOpenSettings}
         />
       );
@@ -333,6 +376,7 @@ export function LibraryWindow({
             onOpenArtist={openArtistById}
             onOpenSettings={onOpenSettings}
             onToast={onToast}
+            onAddToPlaylist={openPlaylistPicker}
           />
         );
       case 'artist':
@@ -357,6 +401,20 @@ export function LibraryWindow({
             onOpenAlbum={openAlbum}
             onPlayAlbum={(album) => void playAlbum(album)}
             onOpenSettings={onOpenSettings}
+          />
+        );
+      case 'playlist':
+        return (
+          <PlaylistDetailView
+            api={api}
+            playlistId={view.id}
+            refreshKey={playlistsNonce}
+            player={player}
+            onBack={goBack}
+            onDeleted={() => setViewStack([{ kind: 'playlists' }])}
+            onOpenSettings={onOpenSettings}
+            onAddToPlaylist={openPlaylistPicker}
+            onToast={onToast}
           />
         );
       default:
@@ -406,7 +464,9 @@ export function LibraryWindow({
         <aside className="library-sidebar" aria-label="Library sections">
           <nav className="library-nav">
             {NAV_ITEMS.map((item) => {
-              const active = !trimmedQuery && view.kind === item.kind;
+              const active =
+                !trimmedQuery &&
+                (view.kind === item.kind || (item.kind === 'playlists' && view.kind === 'playlist'));
               return (
                 <button
                   key={item.kind}
@@ -448,6 +508,16 @@ export function LibraryWindow({
           {renderView()}
         </div>
       </div>
+
+      {playlistPickerSongs && (
+        <PlaylistPicker
+          api={api}
+          songs={playlistPickerSongs}
+          onClose={() => setPlaylistPickerSongs(null)}
+          onChanged={() => setPlaylistsNonce((value) => value + 1)}
+          onToast={onToast}
+        />
+      )}
     </section>
   );
 }
