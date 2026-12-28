@@ -2,6 +2,20 @@
 
 LlamaDrome is a classic WinAmp-style desktop music player for [Navidrome](https://www.navidrome.org/). It is a native Electron app with five separate windows: Player, Equalizer, Playlist, Library, and Visualizer.
 
+## Screenshots
+
+![LlamaDrome windows: Library, Player, Equalizer, Playlist, and Visualizer](docs/screenshots/llamadrome-windows.png)
+
+| Player | Equalizer |
+| --- | --- |
+| ![Player window](docs/screenshots/player.png) | ![Equalizer window](docs/screenshots/equalizer.png) |
+| **Playlist** | **Visualizer** |
+| ![Playlist window](docs/screenshots/playlist.png) | ![Visualizer window with Plasma Flow](docs/screenshots/visualizer.png) |
+| **Library** | **Internet Radio** |
+| ![Library window](docs/screenshots/library.png) | ![Internet Radio in the Library window](docs/screenshots/radio.png) |
+
+These screenshots use a demo library and a local demo server.
+
 ## Features
 
 - Streams music and cover art from your Navidrome server through a local-only bridge.
