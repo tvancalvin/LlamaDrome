@@ -16,6 +16,8 @@ const EMPTY_SNAPSHOT: PlayerSnapshot = {
   balance: 0,
   shuffle: false,
   repeat: 'off',
+  autoDj: false,
+  crossfadeSeconds: 0,
   eqEnabled: true,
   eqOpen: true,
   eqGains: EQ_PRESETS.Flat.gains.slice(),
@@ -174,6 +176,14 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     send({ type: 'cycleRepeat' });
   }, [send]);
 
+  const toggleAutoDj = useCallback(() => {
+    send({ type: 'toggleAutoDj' });
+  }, [send]);
+
+  const cycleCrossfade = useCallback(() => {
+    send({ type: 'cycleCrossfade' });
+  }, [send]);
+
   const setEqEnabled = useCallback(
     (value: boolean) => {
       update((previous) => ({ ...previous, eqEnabled: value }));
@@ -284,6 +294,8 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     balance: state.balance,
     shuffle: state.shuffle,
     repeat: state.repeat,
+    autoDj: state.autoDj,
+    crossfadeSeconds: state.crossfadeSeconds,
     eqEnabled: state.eqEnabled,
     eqOpen: state.eqOpen,
     eqGains: state.eqGains,
@@ -307,6 +319,8 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     toggleMute,
     toggleShuffle,
     cycleRepeat,
+    toggleAutoDj,
+    cycleCrossfade,
     setEqEnabled,
     toggleEq,
     setEqOpen,

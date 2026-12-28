@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EqPresetName, MusicSource, RepeatMode, Song } from '../types';
-import { clamp } from '../lib/format';
+import { clamp, shuffleCopy } from '../lib/format';
 import { SPECTRUM_FFT_SIZE } from '../lib/spectrum';
 
 export type { EqPresetName, RepeatMode } from '../types';
@@ -20,6 +20,7 @@ export const EQ_PRESETS: Record<EqPresetName, { preamp: number; gains: number[] 
 };
 
 export const EQ_PRESET_NAMES = Object.keys(EQ_PRESETS) as EqPresetName[];
+export const CROSSFADE_OPTIONS = [0, 2, 4, 6, 8] as const;
 
 interface PlayerSettings {
   volume: number;
@@ -27,6 +28,8 @@ interface PlayerSettings {
   balance: number;
   shuffle: boolean;
   repeat: RepeatMode;
+  autoDj: boolean;
+  crossfadeSeconds: number;
   eqEnabled: boolean;
   eqOpen: boolean;
   eqGains: number[];
@@ -79,6 +82,7 @@ function sanitizeStoredSong(value: unknown): Song | null {
     bitRate: number('bitRate'),
     suffix: storedString(raw.suffix),
     playCount: number('playCount'),
+    radioStationId: storedString(raw.radioStationId),
   };
 }
 
@@ -125,6 +129,8 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   balance: 0,
   shuffle: false,
   repeat: 'off',
+  autoDj: false,
+  crossfadeSeconds: 0,
   eqEnabled: true,
   eqOpen: true,
   eqGains: EQ_PRESETS.Flat.gains.slice(),
@@ -148,12 +154,20 @@ function loadSettings(): PlayerSettings {
       stored.preset === 'Custom' || (typeof stored.preset === 'string' && stored.preset in EQ_PRESETS)
         ? (stored.preset as EqPresetName | 'Custom')
         : 'Flat';
+    const fade = typeof stored.crossfadeSeconds === 'number' && Number.isFinite(stored.crossfadeSeconds)
+      ? stored.crossfadeSeconds
+      : 0;
+    const crossfadeSeconds = (CROSSFADE_OPTIONS as readonly number[]).includes(fade)
+      ? fade
+      : CROSSFADE_OPTIONS.reduce((best, option) => (Math.abs(option - fade) < Math.abs(best - fade) ? option : best), 0);
     return {
       volume: clamp(typeof stored.volume === 'number' && Number.isFinite(stored.volume) ? stored.volume : DEFAULT_SETTINGS.volume, 0, 1),
       muted: Boolean(stored.muted),
       balance: clamp(typeof stored.balance === 'number' && Number.isFinite(stored.balance) ? stored.balance : 0, -1, 1),
       shuffle: Boolean(stored.shuffle),
       repeat,
+      autoDj: Boolean(stored.autoDj),
+      crossfadeSeconds,
       eqEnabled: stored.eqEnabled !== false,
       eqOpen: stored.eqOpen !== false,
       eqGains: gains,
@@ -179,7 +193,8 @@ interface StereoAnalysers {
 
 interface AudioGraph {
   ctx: AudioContext;
-  source: MediaElementAudioSourceNode;
+  sources: [MediaElementAudioSourceNode, MediaElementAudioSourceNode];
+  deckGains: [GainNode, GainNode];
   preamp: GainNode;
   filters: BiquadFilterNode[];
   volume: GainNode;
@@ -188,12 +203,27 @@ interface AudioGraph {
   stereo: StereoAnalysers;
 }
 
+type DeckIndex = 0 | 1;
+
+interface PendingPreload {
+  forIndex: number;
+  version: number;
+  nextIndex: number;
+  deck: DeckIndex;
+}
+
+interface ActiveTransition {
+  from: DeckIndex;
+  to: DeckIndex;
+}
+
 export function usePlayer(source: MusicSource, sessionKey: string) {
   const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const secondaryAudioRef = useRef<HTMLAudioElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const stereoRef = useRef<StereoAnalysers | null>(null);
   const graphRef = useRef<AudioGraph | null>(null);
@@ -221,11 +251,48 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   const pendingSeekRef = useRef<number | null>(null);
   const lastQueueSaveRef = useRef(0);
 
+  const activeDeckRef = useRef<DeckIndex>(0);
+  const fadeTimerRef = useRef<number | null>(null);
+  const transitionRef = useRef<ActiveTransition | null>(null);
+  const pendingPreloadRef = useRef<PendingPreload | null>(null);
+  const queueVersionRef = useRef(0);
+  const autoDjBusyRef = useRef(false);
+  const autoDjAttemptRef = useRef('');
+
   const currentSong = index >= 0 && index < queue.length ? queue[index] : null;
+
+  const getDeck = useCallback((deck: DeckIndex): HTMLAudioElement | null => {
+    return deck === 0 ? audioRef.current : secondaryAudioRef.current;
+  }, []);
+
+  const getActiveAudio = useCallback((): HTMLAudioElement | null => {
+    const deck = activeDeckRef.current;
+    return (deck === 0 ? audioRef.current : secondaryAudioRef.current) ?? audioRef.current;
+  }, []);
+
+  const setDeckGain = useCallback(
+    (deck: DeckIndex, value: number, rampSeconds = 0, fromValue?: number) => {
+      const graph = graphRef.current;
+      const gain = graph?.deckGains[deck];
+      if (graph && gain) {
+        const now = graph.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(typeof fromValue === 'number' ? fromValue : value, now);
+        if (rampSeconds > 0) gain.gain.linearRampToValueAtTime(value, now + rampSeconds);
+        else gain.gain.setValueAtTime(value, now);
+        return;
+      }
+      const audio = getDeck(deck);
+      if (!audio) return;
+      const s = settingsRef.current;
+      audio.muted = false;
+      audio.volume = clamp((s.muted ? 0 : s.volume) * value, 0, 1);
+    },
+    [getDeck],
+  );
 
   const applyGraph = useCallback(() => {
     const graph = graphRef.current;
-    const audio = audioRef.current;
     const s = settingsRef.current;
     if (graph) {
       const now = graph.ctx.currentTime;
@@ -235,19 +302,27 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       });
       graph.volume.gain.setTargetAtTime(s.muted ? 0 : s.volume, now, 0.02);
       graph.panner.pan.setTargetAtTime(s.balance, now, 0.02);
-      if (audio) {
+      for (const deck of [0, 1] as DeckIndex[]) {
+        const audio = getDeck(deck);
+        if (!audio) continue;
         audio.volume = 1;
         audio.muted = false;
       }
-    } else if (audio) {
-      audio.volume = clamp(s.volume, 0, 1);
-      audio.muted = s.muted;
+    } else {
+      for (const deck of [0, 1] as DeckIndex[]) {
+        const audio = getDeck(deck);
+        if (!audio) continue;
+        const active = deck === activeDeckRef.current;
+        audio.muted = false;
+        audio.volume = active ? clamp(s.muted ? 0 : s.volume, 0, 1) : 0;
+      }
     }
-  }, []);
+  }, [getDeck]);
 
   const ensureGraph = useCallback((): AudioGraph | null => {
     const audio = audioRef.current;
-    if (!audio) return null;
+    const second = secondaryAudioRef.current;
+    if (!audio || !second) return null;
     if (graphRef.current) {
       const ctx = graphRef.current.ctx;
       stereoRef.current = graphRef.current.stereo;
@@ -261,6 +336,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     try {
       const ctx = new Ctor();
       const mediaSource = ctx.createMediaElementSource(audio);
+      const mediaSourceB = ctx.createMediaElementSource(second);
       const preamp = ctx.createGain();
       const filters = EQ_FREQUENCIES.map((frequency, i) => {
         const filter = ctx.createBiquadFilter();
@@ -285,7 +361,14 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const monitorSink = ctx.createGain();
       monitorSink.gain.value = 0;
 
-      mediaSource.connect(preamp);
+      const deckGains = [ctx.createGain(), ctx.createGain()] as [GainNode, GainNode];
+      deckGains[0].gain.value = activeDeckRef.current === 0 ? 1 : 0;
+      deckGains[1].gain.value = activeDeckRef.current === 1 ? 1 : 0;
+      mediaSource.connect(deckGains[0]);
+      mediaSourceB.connect(deckGains[1]);
+      deckGains[0].connect(preamp);
+      deckGains[1].connect(preamp);
+
       let cursor: AudioNode = preamp;
       for (const filter of filters) {
         cursor.connect(filter);
@@ -303,7 +386,17 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       monitorSink.connect(ctx.destination);
 
       const stereo: StereoAnalysers = { left: leftAnalyser, right: rightAnalyser };
-      graphRef.current = { ctx, source: mediaSource, preamp, filters, volume, panner, analyser, stereo };
+      graphRef.current = {
+        ctx,
+        sources: [mediaSource, mediaSourceB],
+        deckGains,
+        preamp,
+        filters,
+        volume,
+        panner,
+        analyser,
+        stereo,
+      };
       analyserRef.current = analyser;
       stereoRef.current = stereo;
       applyGraph();
@@ -339,9 +432,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     } else if (pendingSeekRef.current !== null) {
       time = pendingSeekRef.current;
     } else {
-      time = currentTimeRef.current;
-      const audio = audioRef.current;
-      if (audio && audio.getAttribute('src') && audio.readyState >= 1 && Number.isFinite(audio.currentTime)) {
+      const song = q[indexRef.current];
+      time = song?.radioStationId ? 0 : currentTimeRef.current;
+      const audio = getActiveAudio();
+      if (!song?.radioStationId && audio && audio.getAttribute('src') && audio.readyState >= 1 && Number.isFinite(audio.currentTime)) {
         time = audio.currentTime;
       }
     }
@@ -358,15 +452,61 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     } catch {
       /* saved queue is optional */
     }
+  }, [getActiveAudio]);
+
+  const clearFadeTimer = useCallback(() => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
   }, []);
 
-  const resetQueueState = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
+  const settleTransition = useCallback(() => {
+    clearFadeTimer();
+    const transition = transitionRef.current;
+    if (!transition) return;
+    transitionRef.current = null;
+    const oldAudio = getDeck(transition.from);
+    if (oldAudio) {
+      oldAudio.pause();
+      oldAudio.removeAttribute('src');
+      oldAudio.load();
     }
+    setDeckGain(transition.from, 0);
+    setDeckGain(transition.to, 1);
+  }, [clearFadeTimer, getDeck, setDeckGain]);
+
+  const cancelPreload = useCallback(() => {
+    const pending = pendingPreloadRef.current;
+    if (!pending) return;
+    pendingPreloadRef.current = null;
+    const standby = getDeck(pending.deck);
+    if (standby) {
+      standby.pause();
+      standby.removeAttribute('src');
+      standby.load();
+    }
+    setDeckGain(pending.deck, 0);
+  }, [getDeck, setDeckGain]);
+
+  const resetQueueState = useCallback(() => {
+    clearFadeTimer();
+    transitionRef.current = null;
+    pendingPreloadRef.current = null;
+    autoDjBusyRef.current = false;
+    autoDjAttemptRef.current = '';
+    queueVersionRef.current += 1;
+    for (const deck of [0, 1] as DeckIndex[]) {
+      const audio = getDeck(deck);
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+    }
+    activeDeckRef.current = 0;
+    setDeckGain(0, 1);
+    setDeckGain(1, 0);
     queueRef.current = [];
     setQueueState([]);
     indexRef.current = -1;
@@ -387,11 +527,33 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         /* ignore */
       }
     }
+  }, [clearFadeTimer, getDeck, setDeckGain]);
+
+  const updateMediaSession = useCallback((song: Song) => {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+    const artwork = sourceRef.current.getCoverUrl(song.coverArt ?? song.albumId, 512);
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
+      });
+    } catch {
+      /* media session metadata is optional */
+    }
   }, []);
 
   const restoreSavedQueue = useCallback((saved: SavedQueue) => {
+    clearFadeTimer();
+    transitionRef.current = null;
+    cancelPreload();
+    activeDeckRef.current = 0;
+    setDeckGain(0, 1);
+    setDeckGain(1, 0);
     queueRef.current = saved.queue;
     setQueueState(saved.queue);
+    queueVersionRef.current += 1;
     indexRef.current = saved.index;
     setIndexState(saved.index);
     currentTimeRef.current = saved.currentTime;
@@ -406,33 +568,281 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     const song = saved.index >= 0 ? saved.queue[saved.index] : null;
     setDuration(song && song.duration > 0 ? song.duration : 0);
     if (!song) return;
-    pendingSeekRef.current = saved.currentTime > 0 ? saved.currentTime : null;
+    if (!song.radioStationId && saved.currentTime > 0) pendingSeekRef.current = saved.currentTime;
     const audio = audioRef.current;
     if (audio) {
       audio.src = sourceRef.current.getStreamUrl(song);
       audio.load();
     }
-    if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
-      const artwork = sourceRef.current.getCoverUrl(song.coverArt ?? song.albumId, 512);
+    updateMediaSession(song);
+  }, [cancelPreload, clearFadeTimer, setDeckGain, updateMediaSession]);
+
+  const chooseNextIndex = useCallback((): number | null => {
+    const q = queueRef.current;
+    const cur = indexRef.current;
+    if (cur < 0 || cur >= q.length) return null;
+    const { shuffle, repeat } = settingsRef.current;
+    if (repeat === 'one') return null;
+    if (shuffle) {
+      const all = q.map((_, i) => i);
+      let pool: number[];
+      if (repeat === 'off') {
+        pool = all.filter((i) => !playedRef.current.has(i) && i !== cur);
+      } else {
+        pool = all.filter((i) => i !== cur);
+        if (!pool.length) pool = all;
+      }
+      if (!pool.length) return null;
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+    let next = cur + 1;
+    if (next >= q.length) {
+      if (repeat === 'all') next = 0;
+      else return null;
+    }
+    return next;
+  }, []);
+
+  const fetchAutoDjSongs = useCallback(async (song: Song): Promise<Song[]> => {
+    const queuedIds = new Set(queueRef.current.map((item) => item.id));
+    let candidates: Song[] = [];
+    try {
+      candidates = await sourceRef.current.getSimilarSongs(song.id, 12);
+    } catch {
+      candidates = [];
+    }
+    let fresh = candidates.filter((item) => item.id && !item.radioStationId && !queuedIds.has(item.id));
+    if (!fresh.length) {
       try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: song.title,
-          artist: song.artist,
-          album: song.album,
-          artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
-        });
+        const library = await sourceRef.current.getSongs(0, 150);
+        fresh = shuffleCopy(library.filter((item) => item.id && !item.radioStationId && !queuedIds.has(item.id)));
       } catch {
-        /* media session metadata is optional */
+        fresh = [];
       }
     }
+    const seen = new Set<string>();
+    return fresh
+      .filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      })
+      .slice(0, 10);
   }, []);
+
+  const prepareStandby = useCallback(
+    (nextIndex: number, forIndex: number, version: number) => {
+      const existing = pendingPreloadRef.current;
+      if (
+        existing &&
+        existing.forIndex === forIndex &&
+        existing.version === version &&
+        existing.nextIndex === nextIndex
+      ) {
+        return;
+      }
+      if (existing) cancelPreload();
+      const song = queueRef.current[nextIndex];
+      if (!song) return;
+      const standbyDeck: DeckIndex = activeDeckRef.current === 0 ? 1 : 0;
+      const standby = getDeck(standbyDeck);
+      if (!standby) return;
+      standby.pause();
+      setDeckGain(standbyDeck, 0);
+      standby.src = sourceRef.current.getStreamUrl(song);
+      standby.load();
+      pendingPreloadRef.current = { forIndex, version, nextIndex, deck: standbyDeck };
+    },
+    [cancelPreload, getDeck, setDeckGain],
+  );
+
+  const playIndexRef = useRef<(nextIndex: number) => void>(() => undefined);
+
+  const startPreparedTransition = useCallback(
+    (useFade: boolean): boolean => {
+      const pending = pendingPreloadRef.current;
+      const q = queueRef.current;
+      const cur = indexRef.current;
+      if (!pending || pending.forIndex !== cur || pending.version !== queueVersionRef.current) return false;
+      const nextIndex = pending.nextIndex;
+      const nextSong = q[nextIndex];
+      if (!nextSong) {
+        cancelPreload();
+        return false;
+      }
+      const fromDeck = activeDeckRef.current;
+      const toDeck = pending.deck;
+      if (toDeck === fromDeck) return false;
+      const fromAudio = getDeck(fromDeck);
+      const toAudio = getDeck(toDeck);
+      if (!fromAudio || !toAudio || toAudio.readyState < 2) return false;
+
+      pendingPreloadRef.current = null;
+      if (cur >= 0) historyRef.current.push(cur);
+      playedRef.current.add(nextIndex);
+      activeDeckRef.current = toDeck;
+      indexRef.current = nextIndex;
+      setIndexState(nextIndex);
+      setError(null);
+      setBuffering(true);
+      currentTimeRef.current = 0;
+      pendingSeekRef.current = null;
+      setCurrentTime(0);
+      setDuration(nextSong.duration > 0 ? nextSong.duration : 0);
+      scrobbledRef.current = false;
+      persistQueue(0);
+      if (!nextSong.radioStationId) sourceRef.current.scrobble(nextSong, false);
+      updateMediaSession(nextSong);
+
+      const handlePlayError = (playError: unknown) => {
+        const name =
+          playError && typeof playError === 'object' && 'name' in playError
+            ? String((playError as { name?: string }).name)
+            : '';
+        if (name === 'AbortError') return;
+        clearFadeTimer();
+        transitionRef.current = null;
+        setDeckGain(fromDeck, 0);
+        setDeckGain(toDeck, 1);
+        setBuffering(false);
+        setIsPlaying(false);
+        if (name === 'NotAllowedError') setError('Playback was blocked. Press Play to start the music.');
+      };
+
+      const fadeSeconds = useFade ? clamp(settingsRef.current.crossfadeSeconds, 0, 30) : 0;
+      if (fadeSeconds > 0 && graphRef.current && !nextSong.radioStationId) {
+        setDeckGain(toDeck, 0);
+        setDeckGain(fromDeck, 1);
+        transitionRef.current = { from: fromDeck, to: toDeck };
+        try {
+          const playPromise = toAudio.play();
+          if (playPromise) playPromise.catch(handlePlayError);
+        } catch (playError) {
+          handlePlayError(playError);
+          return true;
+        }
+        setDeckGain(toDeck, 1, fadeSeconds, 0);
+        setDeckGain(fromDeck, 0, fadeSeconds, 1);
+        fadeTimerRef.current = window.setTimeout(() => {
+          fadeTimerRef.current = null;
+          settleTransition();
+        }, fadeSeconds * 1000 + 30);
+        return true;
+      }
+
+      fromAudio.pause();
+      fromAudio.removeAttribute('src');
+      fromAudio.load();
+      setDeckGain(fromDeck, 0);
+      setDeckGain(toDeck, 1);
+      try {
+        const playPromise = toAudio.play();
+        if (playPromise) playPromise.catch(handlePlayError);
+      } catch (playError) {
+        handlePlayError(playError);
+      }
+      return true;
+    },
+    [cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
+  );
+
+  const maybePrepareTransition = useCallback(() => {
+    const audio = getActiveAudio();
+    if (!audio) return;
+    const q = queueRef.current;
+    const cur = indexRef.current;
+    const song = q[cur];
+    if (!song || transitionRef.current) return;
+    if (audio.paused || audio.ended) return;
+    const s = settingsRef.current;
+    if (s.repeat === 'one' || song.radioStationId) return;
+    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : song.duration;
+    if (!(dur > 0) || !Number.isFinite(dur)) return;
+    const remaining = dur - (audio.currentTime || 0);
+    const fade = s.crossfadeSeconds > 0 ? s.crossfadeSeconds : 0;
+    const version = queueVersionRef.current;
+    const next = chooseNextIndex();
+    const autoDjAtEnd = next === null && s.autoDj && s.repeat === 'off' && !song.radioStationId;
+    /* Similar-song lookups can be slow, so ask well before the last track ends. */
+    const lead = autoDjAtEnd ? 25 : Math.max(fade + 3, 6);
+    if (remaining > lead) return;
+    if (next === null) {
+      if (!s.autoDj || s.repeat !== 'off' || autoDjBusyRef.current) return;
+      const attemptKey = `${sessionKeyRef.current}|${cur}|${version}|${q.length}`;
+      if (autoDjAttemptRef.current === attemptKey) return;
+      autoDjAttemptRef.current = attemptKey;
+      autoDjBusyRef.current = true;
+      const sessionAtStart = sessionKeyRef.current;
+      void fetchAutoDjSongs(song)
+        .then((fresh) => {
+          autoDjBusyRef.current = false;
+          if (indexRef.current !== cur || queueVersionRef.current !== version || sessionKeyRef.current !== sessionAtStart) {
+            return;
+          }
+          if (!settingsRef.current.autoDj || settingsRef.current.repeat !== 'off') return;
+          const active = getActiveAudio();
+          if (!active) return;
+          if (!fresh.length) {
+            if (active.ended) setBuffering(false);
+            return;
+          }
+          if (active.ended) {
+            const nextQueue = [...queueRef.current, ...fresh];
+            queueRef.current = nextQueue;
+            setQueueState(nextQueue);
+            queueVersionRef.current += 1;
+            historyRef.current.push(cur);
+            playIndexRef.current(nextQueue.length - fresh.length);
+            return;
+          }
+          if (active.paused) return;
+          const startIndex = queueRef.current.length;
+          const nextQueue = [...queueRef.current, ...fresh];
+          queueRef.current = nextQueue;
+          setQueueState(nextQueue);
+          queueVersionRef.current += 1;
+          persistQueue();
+          prepareStandby(startIndex, cur, queueVersionRef.current);
+        })
+        .catch(() => {
+          autoDjBusyRef.current = false;
+        });
+      return;
+    }
+    prepareStandby(next, cur, version);
+    const pending = pendingPreloadRef.current;
+    if (!pending || pending.forIndex !== cur || pending.nextIndex !== next || pending.version !== version) return;
+    const standby = getDeck(pending.deck);
+    if (!standby || standby.readyState < 2) return;
+    if (fade > 0) {
+      if (remaining <= fade + 0.15) startPreparedTransition(true);
+    } else if (remaining <= 0.35) {
+      startPreparedTransition(false);
+    }
+  }, [chooseNextIndex, fetchAutoDjSongs, getActiveAudio, getDeck, persistQueue, prepareStandby, startPreparedTransition]);
 
   const playIndex = useCallback(
     (nextIndex: number) => {
-      const audio = audioRef.current;
       const q = queueRef.current;
       const song = q[nextIndex];
+      const audio = audioRef.current;
+      const second = secondaryAudioRef.current;
       if (!audio || !song) return;
+
+      clearFadeTimer();
+      transitionRef.current = null;
+      pendingPreloadRef.current = null;
+      autoDjAttemptRef.current = '';
+      queueVersionRef.current += 1;
+      activeDeckRef.current = 0;
+      for (const deckAudio of [audio, second]) {
+        if (!deckAudio) continue;
+        deckAudio.pause();
+        deckAudio.removeAttribute('src');
+        deckAudio.load();
+      }
+      setDeckGain(0, 1);
+      setDeckGain(1, 0);
 
       indexRef.current = nextIndex;
       setIndexState(nextIndex);
@@ -450,6 +860,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       audio.src = source.getStreamUrl(song);
       audio.load();
       applyGraph();
+      setDeckGain(0, 1);
+      setDeckGain(1, 0);
 
       try {
         const playPromise = audio.play();
@@ -472,24 +884,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         setError('Could not start playback.');
       }
 
-      source.scrobble(song, false);
-
-      if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
-        const artwork = source.getCoverUrl(song.coverArt ?? song.albumId, 512);
-        try {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            artwork: artwork ? [{ src: artwork, sizes: '512x512', type: 'image/jpeg' }] : [],
-          });
-        } catch {
-          /* media session metadata is optional */
-        }
-      }
+      if (!song.radioStationId) source.scrobble(song, false);
+      updateMediaSession(song);
     },
-    [applyGraph, ensureGraph, persistQueue, source],
+    [applyGraph, clearFadeTimer, ensureGraph, persistQueue, setDeckGain, source, updateMediaSession],
   );
+  playIndexRef.current = playIndex;
 
   const playSongs = useCallback(
     (songs: Song[], startIndex = 0) => {
@@ -497,6 +897,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const safeIndex = clamp(Math.floor(startIndex), 0, songs.length - 1);
       queueRef.current = songs;
       setQueueState(songs);
+      queueVersionRef.current += 1;
       playedRef.current = new Set();
       historyRef.current = [];
       playIndex(safeIndex);
@@ -521,6 +922,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const next = [...queueRef.current, ...songs];
       queueRef.current = next;
       setQueueState(next);
+      queueVersionRef.current += 1;
+      autoDjAttemptRef.current = '';
       persistQueue();
       return songs.length;
     },
@@ -575,6 +978,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 
       queueRef.current = nextQueue;
       setQueueState(nextQueue);
+      queueVersionRef.current += 1;
+      autoDjAttemptRef.current = '';
       playedRef.current.clear();
       historyRef.current = [];
       if (cur < 0) {
@@ -598,8 +1003,6 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   );
 
   const togglePlay = useCallback((): boolean => {
-    const audio = audioRef.current;
-    if (!audio) return false;
     if (indexRef.current < 0) {
       if (queueRef.current.length > 0) {
         playedRef.current = new Set();
@@ -609,8 +1012,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
       return false;
     }
+    settleTransition();
+    const audio = getActiveAudio();
+    if (!audio) return false;
     if (audio.paused) {
       ensureGraph();
+      autoDjAttemptRef.current = '';
       if (audio.ended) {
         try {
           audio.currentTime = 0;
@@ -637,10 +1044,20 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       audio.pause();
     }
     return true;
-  }, [ensureGraph, playIndex]);
+  }, [ensureGraph, getActiveAudio, playIndex, settleTransition]);
+
+  const pausePlayback = useCallback(() => {
+    settleTransition();
+    const audio = getActiveAudio();
+    if (audio && !audio.paused) audio.pause();
+  }, [getActiveAudio, settleTransition]);
 
   const stop = useCallback(() => {
-    const audio = audioRef.current;
+    settleTransition();
+    cancelPreload();
+    autoDjAttemptRef.current = '';
+    queueVersionRef.current += 1;
+    const audio = getActiveAudio();
     if (!audio) return;
     audio.pause();
     pendingSeekRef.current = null;
@@ -655,15 +1072,18 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setBuffering(false);
     setError(null);
     persistQueue(0);
-  }, [persistQueue]);
+  }, [cancelPreload, getActiveAudio, persistQueue, settleTransition]);
 
   const seek = useCallback(
     (seconds: number) => {
-      const audio = audioRef.current;
-      if (!audio || indexRef.current < 0) return;
+      if (indexRef.current < 0) return;
       const song = queueRef.current[indexRef.current];
+      if (!song || song.radioStationId) return;
+      settleTransition();
+      const audio = getActiveAudio();
+      if (!audio) return;
       const knownDuration =
-        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : song?.duration ?? 0;
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : song.duration ?? 0;
       const target = clamp(seconds, 0, Math.max(0, knownDuration));
       currentTimeRef.current = target;
       setCurrentTime(target);
@@ -675,20 +1095,22 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
       persistQueue(target);
     },
-    [persistQueue],
+    [getActiveAudio, persistQueue, settleTransition],
   );
 
   const playNext = useCallback(
     (auto = false) => {
       const q = queueRef.current;
       const cur = indexRef.current;
-      const audio = audioRef.current;
       if (!q.length) return;
+      settleTransition();
+      const audio = getActiveAudio();
 
       const { shuffle, repeat } = settingsRef.current;
 
       if (auto && repeat === 'one' && cur >= 0) {
         if (!audio) return;
+        cancelPreload();
         pendingSeekRef.current = null;
         currentTimeRef.current = 0;
         try {
@@ -704,6 +1126,50 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         return;
       }
 
+      const tryAutoDjAtEnd = (): boolean => {
+        const song = q[cur];
+        if (!auto || !song || song.radioStationId) return false;
+        const s = settingsRef.current;
+        if (!s.autoDj || s.repeat !== 'off') return false;
+        if (autoDjBusyRef.current) {
+          setBuffering(true);
+          return true;
+        }
+        autoDjBusyRef.current = true;
+        const version = queueVersionRef.current;
+        const sessionAtStart = sessionKeyRef.current;
+        setBuffering(true);
+        void fetchAutoDjSongs(song)
+          .then((fresh) => {
+            autoDjBusyRef.current = false;
+            if (indexRef.current !== cur || queueVersionRef.current !== version || sessionKeyRef.current !== sessionAtStart) {
+              return;
+            }
+            if (!settingsRef.current.autoDj || settingsRef.current.repeat !== 'off') {
+              setBuffering(false);
+              return;
+            }
+            const activeNow = getActiveAudio();
+            if (activeNow && !activeNow.paused && !activeNow.ended) return;
+            if (!fresh.length) {
+              setBuffering(false);
+              return;
+            }
+            const startIndex = queueRef.current.length;
+            const nextQueue = [...queueRef.current, ...fresh];
+            queueRef.current = nextQueue;
+            setQueueState(nextQueue);
+            queueVersionRef.current += 1;
+            historyRef.current.push(cur);
+            playIndex(startIndex);
+          })
+          .catch(() => {
+            autoDjBusyRef.current = false;
+            setBuffering(false);
+          });
+        return true;
+      };
+
       if (shuffle) {
         const all = q.map((_, i) => i);
         let pool: number[];
@@ -711,8 +1177,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
           pool = all.filter((i) => !playedRef.current.has(i));
           if (!pool.length) {
             if (auto) {
+              if (tryAutoDjAtEnd()) return;
               audio?.pause();
               setIsPlaying(false);
+              setBuffering(false);
               return;
             }
             pool = all.filter((i) => i !== cur);
@@ -732,6 +1200,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       if (next >= q.length) {
         if (repeat === 'all') next = 0;
         else {
+          if (tryAutoDjAtEnd()) return;
           audio?.pause();
           setIsPlaying(false);
           setBuffering(false);
@@ -741,14 +1210,15 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       if (cur >= 0) historyRef.current.push(cur);
       playIndex(next);
     },
-    [persistQueue, playIndex],
+    [cancelPreload, fetchAutoDjSongs, getActiveAudio, persistQueue, playIndex, settleTransition],
   );
 
   const previous = useCallback(() => {
     const q = queueRef.current;
     const cur = indexRef.current;
-    const audio = audioRef.current;
     if (!q.length) return;
+    settleTransition();
+    const audio = getActiveAudio();
     const { shuffle, repeat } = settingsRef.current;
 
     if (audio && cur >= 0 && audio.currentTime > 3) {
@@ -795,7 +1265,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
     }
     playIndex(prev);
-  }, [persistQueue, playIndex]);
+  }, [getActiveAudio, persistQueue, playIndex, settleTransition]);
 
   const setVolume = useCallback((value: number) => {
     setSettings((s) => ({ ...s, volume: clamp(value, 0, 1), muted: false }));
@@ -813,18 +1283,35 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     const cur = indexRef.current;
     playedRef.current = new Set(cur >= 0 ? [cur] : []);
     historyRef.current = [];
+    autoDjAttemptRef.current = '';
+    cancelPreload();
     setSettings((s) => ({ ...s, shuffle: !s.shuffle }));
-  }, []);
+  }, [cancelPreload]);
 
   const cycleRepeat = useCallback(() => {
     const cur = indexRef.current;
     playedRef.current = new Set(cur >= 0 ? [cur] : []);
     historyRef.current = [];
+    autoDjAttemptRef.current = '';
+    cancelPreload();
     setSettings((s) => ({
       ...s,
       repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off',
     }));
+  }, [cancelPreload]);
+
+  const toggleAutoDj = useCallback(() => {
+    autoDjAttemptRef.current = '';
+    setSettings((s) => ({ ...s, autoDj: !s.autoDj }));
   }, []);
+
+  const cycleCrossfade = useCallback(() => {
+    const current = settingsRef.current.crossfadeSeconds;
+    const at = (CROSSFADE_OPTIONS as readonly number[]).indexOf(current);
+    const next = CROSSFADE_OPTIONS[(at + 1) % CROSSFADE_OPTIONS.length];
+    if (next === 0) settleTransition();
+    setSettings((s) => ({ ...s, crossfadeSeconds: next }));
+  }, [settleTransition]);
 
   const setEqEnabled = useCallback((value: boolean) => {
     setSettings((s) => ({ ...s, eqEnabled: value }));
@@ -881,111 +1368,146 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   const playNextRef = useRef(playNext);
   const togglePlayRef = useRef(togglePlay);
   const previousRef = useRef(previous);
+  const pausePlaybackRef = useRef(pausePlayback);
+  const maybePrepareRef = useRef(maybePrepareTransition);
+  const startPreparedRef = useRef(startPreparedTransition);
   playNextRef.current = playNext;
   togglePlayRef.current = togglePlay;
   previousRef.current = previous;
+  pausePlaybackRef.current = pausePlayback;
+  maybePrepareRef.current = maybePrepareTransition;
+  startPreparedRef.current = startPreparedTransition;
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const cleanups: Array<() => void> = [];
 
-    const onTimeUpdate = () => {
-      if (pendingSeekRef.current !== null) return;
-      const time = audio.currentTime || 0;
-      currentTimeRef.current = time;
-      setCurrentTime(time);
-      if (indexRef.current >= 0 && Date.now() - lastQueueSaveRef.current >= QUEUE_SAVE_INTERVAL_MS) {
-        persistQueue();
-      }
-      const song = queueRef.current[indexRef.current];
-      const knownDuration =
-        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : song?.duration ?? 0;
-      if (!scrobbledRef.current && knownDuration > 0 && song) {
-        const threshold = Math.min(knownDuration * 0.5, 240);
-        if (time >= threshold) {
-          scrobbledRef.current = true;
-          sourceRef.current.scrobble(song, true);
-        }
-      }
-    };
-    const onDuration = () => {
-      const value = audio.duration;
-      if (!(Number.isFinite(value) && value > 0)) return;
-      setDuration(value);
-      const pending = pendingSeekRef.current;
-      if (pending !== null) {
-        const target = clamp(pending, 0, Math.max(0, value - 0.25));
-        pendingSeekRef.current = null;
-        currentTimeRef.current = target;
-        setCurrentTime(target);
-        try {
-          audio.currentTime = target;
-        } catch {
-          pendingSeekRef.current = target;
-        }
-      }
-    };
-    const onPlay = () => {
-      setIsPlaying(true);
-      setError(null);
-    };
-    const onPause = () => {
-      setIsPlaying(false);
-      setBuffering(false);
-      if (pendingSeekRef.current === null) {
-        currentTimeRef.current = audio.currentTime || 0;
-        persistQueue();
-      }
-    };
-    const onPlaying = () => {
-      setIsPlaying(true);
-      setBuffering(false);
-      setError(null);
-    };
-    const onWaiting = () => {
-      if (!audio.paused) setBuffering(true);
-    };
-    const onCanPlay = () => setBuffering(false);
-    const onEnded = () => {
-      setIsPlaying(false);
-      setBuffering(false);
-      playNextRef.current(true);
-    };
-    const onError = () => {
-      if (!audio.getAttribute('src')) return;
-      setBuffering(false);
-      setIsPlaying(false);
-      const code = audio.error?.code;
-      if (code === 4) {
-        setError('This track could not be played. Its audio format may not be supported.');
-      } else {
-        setError('The stream could not be loaded. Check your server connection and try again.');
-      }
-    };
+    for (const deck of [0, 1] as DeckIndex[]) {
+      const audio = getDeck(deck);
+      if (!audio) continue;
 
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('loadedmetadata', onDuration);
-    audio.addEventListener('durationchange', onDuration);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
+      const onTimeUpdate = () => {
+        if (deck !== activeDeckRef.current) return;
+        if (pendingSeekRef.current !== null) return;
+        const time = audio.currentTime || 0;
+        currentTimeRef.current = time;
+        setCurrentTime(time);
+        if (indexRef.current >= 0 && Date.now() - lastQueueSaveRef.current >= QUEUE_SAVE_INTERVAL_MS) {
+          persistQueue();
+        }
+        const song = queueRef.current[indexRef.current];
+        if (song && !song.radioStationId) {
+          const knownDuration =
+            Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : song.duration ?? 0;
+          if (!scrobbledRef.current && knownDuration > 0) {
+            const threshold = Math.min(knownDuration * 0.5, 240);
+            if (time >= threshold) {
+              scrobbledRef.current = true;
+              sourceRef.current.scrobble(song, true);
+            }
+          }
+        }
+        maybePrepareRef.current();
+      };
+      const onDuration = () => {
+        if (deck !== activeDeckRef.current) return;
+        const song = queueRef.current[indexRef.current];
+        if (song?.radioStationId) return;
+        const value = audio.duration;
+        if (!(Number.isFinite(value) && value > 0)) return;
+        setDuration(value);
+        const pending = pendingSeekRef.current;
+        if (pending !== null) {
+          const target = clamp(pending, 0, Math.max(0, value - 0.25));
+          pendingSeekRef.current = null;
+          currentTimeRef.current = target;
+          setCurrentTime(target);
+          try {
+            audio.currentTime = target;
+          } catch {
+            pendingSeekRef.current = target;
+          }
+        }
+      };
+      const onPlay = () => {
+        if (deck !== activeDeckRef.current) return;
+        setIsPlaying(true);
+        setError(null);
+      };
+      const onPause = () => {
+        if (deck !== activeDeckRef.current) return;
+        setIsPlaying(false);
+        setBuffering(false);
+        if (pendingSeekRef.current === null) {
+          currentTimeRef.current = audio.currentTime || 0;
+          persistQueue();
+        }
+      };
+      const onPlaying = () => {
+        if (deck !== activeDeckRef.current) return;
+        setIsPlaying(true);
+        setBuffering(false);
+        setError(null);
+      };
+      const onWaiting = () => {
+        if (deck !== activeDeckRef.current) return;
+        if (!audio.paused) setBuffering(true);
+      };
+      const onCanPlay = () => {
+        if (deck !== activeDeckRef.current) return;
+        setBuffering(false);
+      };
+      const onEnded = () => {
+        if (deck !== activeDeckRef.current) return;
+        setIsPlaying(false);
+        setBuffering(false);
+        if (!startPreparedRef.current(false)) playNextRef.current(true);
+      };
+      const onError = () => {
+        if (deck !== activeDeckRef.current) return;
+        if (!audio.getAttribute('src')) return;
+        setBuffering(false);
+        setIsPlaying(false);
+        const song = queueRef.current[indexRef.current];
+        if (song?.radioStationId) {
+          setError('This radio station could not be played. Check its stream address and your network connection.');
+          return;
+        }
+        const code = audio.error?.code;
+        if (code === 4) {
+          setError('This track could not be played. Its audio format may not be supported.');
+        } else {
+          setError('The stream could not be loaded. Check your server connection and try again.');
+        }
+      };
+
+      audio.addEventListener('timeupdate', onTimeUpdate);
+      audio.addEventListener('loadedmetadata', onDuration);
+      audio.addEventListener('durationchange', onDuration);
+      audio.addEventListener('play', onPlay);
+      audio.addEventListener('pause', onPause);
+      audio.addEventListener('playing', onPlaying);
+      audio.addEventListener('waiting', onWaiting);
+      audio.addEventListener('canplay', onCanPlay);
+      audio.addEventListener('ended', onEnded);
+      audio.addEventListener('error', onError);
+      cleanups.push(() => {
+        audio.removeEventListener('timeupdate', onTimeUpdate);
+        audio.removeEventListener('loadedmetadata', onDuration);
+        audio.removeEventListener('durationchange', onDuration);
+        audio.removeEventListener('play', onPlay);
+        audio.removeEventListener('pause', onPause);
+        audio.removeEventListener('playing', onPlaying);
+        audio.removeEventListener('waiting', onWaiting);
+        audio.removeEventListener('canplay', onCanPlay);
+        audio.removeEventListener('ended', onEnded);
+        audio.removeEventListener('error', onError);
+      });
+    }
+
     return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('loadedmetadata', onDuration);
-      audio.removeEventListener('durationchange', onDuration);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
+      for (const cleanup of cleanups) cleanup();
     };
-  }, [persistQueue]);
+  }, [getDeck, persistQueue]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -1001,7 +1523,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       togglePlayRef.current();
     });
     setHandler('pause', () => {
-      audioRef.current?.pause();
+      pausePlaybackRef.current();
     });
     setHandler('previoustrack', () => {
       previousRef.current();
@@ -1046,6 +1568,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 
   return {
     audioRef,
+    secondaryAudioRef,
     analyserRef,
     stereoRef,
     queue,
@@ -1061,6 +1584,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     balance: settings.balance,
     shuffle: settings.shuffle,
     repeat: settings.repeat,
+    autoDj: settings.autoDj,
+    crossfadeSeconds: settings.crossfadeSeconds,
     eqEnabled: settings.eqEnabled,
     eqOpen: settings.eqOpen,
     eqGains: settings.eqGains,
@@ -1084,6 +1609,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     toggleMute,
     toggleShuffle,
     cycleRepeat,
+    toggleAutoDj,
+    cycleCrossfade,
     setEqEnabled,
     toggleEq,
     setEqOpen,
@@ -1098,4 +1625,4 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 }
 
 export type PlayerController = ReturnType<typeof usePlayer>;
-export type PlayerControls = Omit<PlayerController, 'audioRef' | 'analyserRef' | 'stereoRef'>;
+export type PlayerControls = Omit<PlayerController, 'audioRef' | 'secondaryAudioRef' | 'analyserRef' | 'stereoRef'>;

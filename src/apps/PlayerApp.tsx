@@ -158,6 +158,12 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         case 'cycleRepeat':
           p.cycleRepeat();
           break;
+        case 'toggleAutoDj':
+          p.toggleAutoDj();
+          break;
+        case 'cycleCrossfade':
+          p.cycleCrossfade();
+          break;
         case 'setEqEnabled':
           p.setEqEnabled(command.value);
           break;
@@ -264,6 +270,7 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   return (
     <div className={cn('app-frame', auth ? 'player-compact-app' : 'connect-app')}>
       <audio ref={player.audioRef} crossOrigin="anonymous" preload="metadata" className="audio-engine" />
+      <audio ref={player.secondaryAudioRef} crossOrigin="anonymous" preload="auto" className="audio-engine" />
 
       {!auth ? (
         <>

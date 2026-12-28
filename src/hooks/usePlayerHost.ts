@@ -32,6 +32,8 @@ export function usePlayerHost(player: PlayerController, bridge: ElectronBridge, 
       playlistOpen: player.playlistOpen,
       libraryOpen: player.libraryOpen,
       visualizerOpen: player.visualizerOpen,
+      autoDj: player.autoDj,
+      crossfadeSeconds: player.crossfadeSeconds,
     };
     fullSentRef.current = true;
     bridge.publishPlayerState({ kind: 'full', state: snapshot });
@@ -56,6 +58,8 @@ export function usePlayerHost(player: PlayerController, bridge: ElectronBridge, 
     player.playlistOpen,
     player.libraryOpen,
     player.visualizerOpen,
+    player.autoDj,
+    player.crossfadeSeconds,
   ]);
 
   useEffect(() => {

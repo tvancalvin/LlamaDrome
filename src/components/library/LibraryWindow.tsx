@@ -5,6 +5,7 @@ import {
   Home,
   ListMusic,
   Music,
+  Radio,
   Search,
   Server,
   Tags,
@@ -33,6 +34,7 @@ import { AlbumDetailView } from './AlbumDetailView';
 import { SongsView } from './SongsView';
 import { FavoritesView } from './FavoritesView';
 import { GenresView } from './GenresView';
+import { RadioView } from './RadioView';
 import { PlaylistsView } from './PlaylistsView';
 import { PlaylistDetailView } from './PlaylistDetailView';
 import { PlaylistPicker } from './PlaylistPicker';
@@ -41,7 +43,7 @@ import { SearchView } from './SearchView';
 type ToastTone = 'info' | 'error' | 'success';
 type ToastFn = (message: string, tone?: ToastTone) => void;
 
-type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'playlists' | 'genres';
+type RootKind = 'home' | 'albums' | 'artists' | 'songs' | 'favorites' | 'playlists' | 'genres' | 'radio';
 
 type LibraryView =
   | { kind: RootKind }
@@ -57,6 +59,7 @@ const NAV_ITEMS: Array<{ kind: RootKind; label: string; icon: ReactNode }> = [
   { kind: 'songs', label: 'Tracks', icon: <Music size={17} /> },
   { kind: 'favorites', label: 'Favorites', icon: <Heart size={17} /> },
   { kind: 'playlists', label: 'Playlists', icon: <ListMusic size={17} /> },
+  { kind: 'radio', label: 'Radio', icon: <Radio size={17} /> },
   { kind: 'genres', label: 'Genres', icon: <Tags size={17} /> },
 ];
 
@@ -338,6 +341,8 @@ export function LibraryWindow({
         );
       case 'genres':
         return <GenresView api={api} onOpenGenre={openGenre} onOpenSettings={onOpenSettings} />;
+      case 'radio':
+        return <RadioView api={api} player={player} onOpenSettings={onOpenSettings} onToast={onToast} />;
       default:
         return null;
     }

@@ -13,6 +13,7 @@ import type {
   Playlist,
   PlaylistChanges,
   PlaylistDetail,
+  RadioStation,
   SearchResults,
   ServerInfo,
   Song,
@@ -335,6 +336,29 @@ export class NavidromeClient implements MusicSource {
     };
   }
 
+  async getSimilarSongs(id: string, count = 12): Promise<Song[]> {
+    const body = await this.call<Raw>('getSimilarSongs2', {
+      id,
+      count: Math.max(1, Math.min(500, Math.floor(count))),
+    });
+    const raw = body.similarSongs2 && body.similarSongs2.song;
+    return asArray<Raw>(raw).map(mapSong);
+  }
+
+  async getRadioStations(): Promise<RadioStation[]> {
+    const body = await this.call<Raw>('getInternetRadioStations');
+    const raw = body.internetRadioStations && body.internetRadioStations.internetRadioStation;
+    return asArray<Raw>(raw)
+      .map((item) => ({
+        id: String(item.id ?? ''),
+        name: asString(item.name, 'Radio station'),
+        streamUrl: asString(item.streamUrl),
+        homePageUrl: asString(item.homePageUrl) || undefined,
+        coverArt: item.coverArt ? String(item.coverArt) : undefined,
+      }))
+      .filter((station) => station.id.length > 0 && station.streamUrl.length > 0);
+  }
+
   async setStar(kind: StarKind, id: string, starred: boolean): Promise<void> {
     const endpoint = starred ? 'star' : 'unstar';
     const key = kind === 'song' ? 'id' : kind === 'album' ? 'albumId' : 'artistId';
@@ -349,6 +373,9 @@ export class NavidromeClient implements MusicSource {
   }
 
   getStreamUrl(song: Song): string {
+    if (song.radioStationId) {
+      return `${this.bridge.mediaBase}/radio?id=${encodeURIComponent(song.radioStationId)}`;
+    }
     return `${this.bridge.mediaBase}/stream?id=${encodeURIComponent(song.id)}`;
   }
 

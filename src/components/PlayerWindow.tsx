@@ -137,6 +137,8 @@ export function PlayerWindow({
     balance,
     shuffle,
     repeat,
+    autoDj,
+    crossfadeSeconds,
     eqEnabled,
     eqOpen,
     playlistOpen,
@@ -144,8 +146,9 @@ export function PlayerWindow({
     visualizerOpen,
   } = player;
 
-  const totalSeconds = duration > 0 ? duration : currentSong?.duration ?? 0;
-  const displayTime = currentSong ? Math.min(currentTime, totalSeconds || currentTime) : 0;
+  const isRadio = Boolean(currentSong?.radioStationId);
+  const totalSeconds = isRadio ? 0 : duration > 0 ? duration : currentSong?.duration ?? 0;
+  const displayTime = currentSong && !isRadio ? Math.min(currentTime, totalSeconds || currentTime) : 0;
   const trackNumber = currentSong ? pad2(index + 1) : '--';
 
   let statusLabel = 'READY';
@@ -261,22 +264,22 @@ export function PlayerWindow({
             <div className="lcd-seek">
               <RetroSlider
                 className="seek-slider"
-                value={currentSong ? displayTime : 0}
+                value={currentSong && !isRadio ? displayTime : 0}
                 min={0}
                 max={totalSeconds > 0 ? totalSeconds : 1}
                 step={1}
                 keyStep={5}
                 onChange={player.seek}
-                disabled={!currentSong}
+                disabled={!currentSong || isRadio}
                 ariaLabel="Seek position"
-                ariaValueText={`${formatTime(displayTime)} of ${formatTime(totalSeconds)}`}
+                ariaValueText={isRadio ? 'Live stream' : `${formatTime(displayTime)} of ${formatTime(totalSeconds)}`}
               />
             </div>
 
             <div className="lcd-seek-times">
               <span className="lcd-seek-status">{statusLabel}</span>
               <span className="lcd-seek-total">
-                {currentSong && totalSeconds > 0 ? formatTime(totalSeconds) : '0:00'}
+                {isRadio ? 'LIVE' : currentSong && totalSeconds > 0 ? formatTime(totalSeconds) : '0:00'}
               </span>
             </div>
           </div>
@@ -361,7 +364,30 @@ export function PlayerWindow({
               title={repeatTitle(repeat)}
             >
               <span className={cn('led', repeat !== 'off' && 'is-on', repeat === 'one' && 'is-amber')} aria-hidden="true" />
-              {repeat === 'one' ? 'REPEAT 1' : 'REPEAT'}
+              {repeat === 'one' ? 'REP 1' : 'REPEAT'}
+            </button>
+            <button
+              type="button"
+              className={cn('lcd-btn', autoDj && 'is-on')}
+              onClick={player.toggleAutoDj}
+              aria-pressed={autoDj}
+              title="Auto DJ: when the queue ends, add similar tracks from Navidrome. Off for radio and repeat one."
+            >
+              <span className={cn('led', autoDj && 'is-on')} aria-hidden="true" />
+              AUTO DJ
+            </button>
+            <button
+              type="button"
+              className={cn('lcd-btn', crossfadeSeconds > 0 && 'is-on')}
+              onClick={player.cycleCrossfade}
+              title={
+                crossfadeSeconds > 0
+                  ? `Crossfade: ${crossfadeSeconds} seconds between tracks. Click to change.`
+                  : 'Crossfade: off. Tracks change gaplessly. Click to set a crossfade.'
+              }
+            >
+              <span className={cn('led', crossfadeSeconds > 0 && 'is-on')} aria-hidden="true" />
+              {crossfadeSeconds > 0 ? `XFADE ${crossfadeSeconds}S` : 'XFADE OFF'}
             </button>
           </div>
 

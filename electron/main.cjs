@@ -48,6 +48,8 @@ const ALLOWED_ENDPOINTS = new Set([
   'star',
   'unstar',
   'scrobble',
+  'getSimilarSongs2',
+  'getInternetRadioStations',
 ]);
 const AUX_ROLES = ['library', 'playlist', 'equalizer', 'visualizer'];
 const PLAYER_COMPACT_WIDTH = 392;
@@ -96,6 +98,8 @@ const PLAYER_COMMAND_TYPES = new Set([
   'toggleMute',
   'toggleShuffle',
   'cycleRepeat',
+  'toggleAutoDj',
+  'cycleCrossfade',
   'setEqEnabled',
   'toggleEq',
   'setEqOpen',
@@ -486,6 +490,104 @@ function allowedMediaOrigin(req) {
   return null;
 }
 
+let radioStationsCache = { key: '', at: 0, stations: new Map() };
+
+async function findRadioStation(stationId) {
+  const key = `${currentAuth.url}|${currentAuth.username}`;
+  if (radioStationsCache.key !== key || Date.now() - radioStationsCache.at > 30000) {
+    const result = await subsonicRequest(currentAuth, 'getInternetRadioStations', {}, { timeoutMs: 15000 });
+    if (!result.ok) {
+      const error = new Error(result.error && result.error.message ? result.error.message : 'Could not load radio stations.');
+      error.kind = 'api';
+      throw error;
+    }
+    const raw = result.data.internetRadioStations && result.data.internetRadioStations.internetRadioStation;
+    const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const stations = new Map();
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const id = typeof item.id === 'string' ? item.id : String(item.id ?? '');
+      const streamUrl = typeof item.streamUrl === 'string' ? item.streamUrl.trim() : '';
+      if (!id || !streamUrl) continue;
+      stations.set(id, {
+        id,
+        name: typeof item.name === 'string' && item.name ? item.name : 'Radio station',
+        streamUrl,
+      });
+    }
+    radioStationsCache = { key, at: Date.now(), stations };
+  }
+  return radioStationsCache.stations.get(stationId) || null;
+}
+
+async function proxyRadioStream(req, res, stationId) {
+  let station;
+  try {
+    station = await findRadioStation(stationId);
+  } catch (error) {
+    sendText(res, 502, error && error.message ? error.message : 'Could not load radio stations from Navidrome.');
+    return;
+  }
+  if (!station) {
+    sendText(res, 404, 'That radio station is not on your Navidrome server.');
+    return;
+  }
+  let streamUrl;
+  try {
+    streamUrl = new URL(station.streamUrl);
+  } catch {
+    sendText(res, 502, 'This radio station has an invalid stream address.');
+    return;
+  }
+  if (streamUrl.protocol !== 'http:' && streamUrl.protocol !== 'https:') {
+    sendText(res, 502, 'This radio station has an unsupported stream address.');
+    return;
+  }
+
+  const controller = new AbortController();
+  let nodeStream = null;
+  res.once('close', () => {
+    if (nodeStream) nodeStream.destroy();
+    if (!res.writableEnded) controller.abort();
+  });
+  try {
+    const upstream = await fetch(streamUrl.toString(), {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers: { Accept: '*/*' },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!upstream.ok) {
+      sendText(res, 502, `The radio station answered with HTTP ${upstream.status}.`);
+      return;
+    }
+    const headers = {
+      'Content-Type': upstream.headers.get('content-type') || 'audio/mpeg',
+      'Cache-Control': 'no-store',
+    };
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD' || !upstream.body) {
+      res.end();
+      return;
+    }
+    nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.writableEnded) res.destroy();
+    });
+    nodeStream.pipe(res);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      if (!res.headersSent) res.destroy();
+      return;
+    }
+    if (!res.headersSent) {
+      sendText(res, 502, 'Could not reach this radio station. Check your network connection and try again.');
+    } else if (!res.writableEnded) {
+      res.destroy();
+    }
+  }
+}
+
 async function handleMediaRequest(req, res) {
   const allowedOrigin = allowedMediaOrigin(req);
   if (allowedOrigin === null) {
@@ -524,6 +626,10 @@ async function handleMediaRequest(req, res) {
   const id = parsed.searchParams.get('id');
   if (!id) {
     sendText(res, 400, 'Missing media id');
+    return;
+  }
+  if (parsed.pathname === '/radio') {
+    await proxyRadioStream(req, res, id);
     return;
   }
 

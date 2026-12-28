@@ -25,6 +25,7 @@ export interface Song {
   bitRate?: number;
   suffix?: string;
   playCount?: number;
+  radioStationId?: string;
 }
 
 export interface Album {
@@ -107,6 +108,14 @@ export interface PlaylistDetail extends Playlist {
   songs: Song[];
 }
 
+export interface RadioStation {
+  id: string;
+  name: string;
+  streamUrl: string;
+  homePageUrl?: string;
+  coverArt?: string;
+}
+
 export interface PlaylistChanges {
   name?: string;
   comment?: string;
@@ -131,6 +140,8 @@ export interface MusicSource {
   getGenres(): Promise<Genre[]>;
   getAlbumsByGenre(genre: string, offset?: number, limit?: number): Promise<Album[]>;
   search(query: string): Promise<SearchResults>;
+  getSimilarSongs(id: string, count?: number): Promise<Song[]>;
+  getRadioStations(): Promise<RadioStation[]>;
   setStar(kind: StarKind, id: string, starred: boolean): Promise<void>;
   scrobble(song: Song, submission: boolean): void;
   getStreamUrl(song: Song): string;
@@ -206,6 +217,8 @@ export interface PlayerSnapshot {
   playlistOpen: boolean;
   libraryOpen: boolean;
   visualizerOpen: boolean;
+  autoDj: boolean;
+  crossfadeSeconds: number;
 }
 
 export type VisualizerFrame = {
@@ -241,6 +254,8 @@ export type PlayerCommand =
   | { type: 'toggleMute' }
   | { type: 'toggleShuffle' }
   | { type: 'cycleRepeat' }
+  | { type: 'toggleAutoDj' }
+  | { type: 'cycleCrossfade' }
   | { type: 'setEqEnabled'; value: boolean }
   | { type: 'toggleEq' }
   | { type: 'setEqOpen'; value: boolean }
