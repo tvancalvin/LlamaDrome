@@ -156,7 +156,7 @@ export interface MusicSource {
 /* ------------------------------------------------------------------ */
 
 export type WindowAction = 'minimize' | 'maximize' | 'close';
-export type AuxWindowRole = 'library' | 'playlist' | 'equalizer' | 'visualizer';
+export type AuxWindowRole = 'library' | 'playlist' | 'visualizer';
 export type WindowRole = 'player' | AuxWindowRole;
 
 export interface ConnectInput {
@@ -303,17 +303,11 @@ export interface ElectronBridge {
   mediaBase: string;
   initialAuth: PublicAuth | null;
   initialInfo: ServerInfo | null;
-  windowLocked: boolean;
-  windowSeamBelow: boolean;
   connect(input: ConnectInput): Promise<ConnectResult>;
   restore(): Promise<RestoreResult>;
   disconnect(): Promise<{ ok: boolean }>;
   api(endpoint: string, params?: ApiParams): Promise<ApiResult>;
   windowControl(action: WindowAction): void;
-  getWindowLocked(): Promise<boolean>;
-  setWindowLocked(locked: boolean): Promise<boolean>;
-  onWindowLockChange(callback: (locked: boolean) => void): () => void;
-  onWindowLockSeamChange(callback: (below: boolean) => void): () => void;
   onMaximizeChange(callback: (maximized: boolean) => void): () => void;
   onAuthChanged(callback: (payload: AuthChangedPayload) => void): () => void;
   focusWindow(role: AuxWindowRole): void;

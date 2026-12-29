@@ -39,7 +39,7 @@ function sameQueue(a: Song[], b: Song[]): boolean {
 }
 
 /*
- * A player controller for the library, playlist, equalizer and visualizer windows.
+ * A player controller for the library, playlist, and visualizer windows.
  * It mirrors state from the player window and sends actions back to it.
  */
 export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {

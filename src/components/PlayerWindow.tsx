@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Minus, Server, Volume2, VolumeX, X } from 'lucide-react';
 import type { PlayerController, RepeatMode } from '../hooks/usePlayer';
 import { cn, formatTime, pad2 } from '../lib/format';
-import { LlamaLogo, RetroSlider, SegmentDisplay, TitleBar, WindowLockButton } from './controls';
+import { LlamaLogo, RetroSlider, SegmentDisplay, TitleBar } from './controls';
+import { EqualizerPanel } from './EqualizerPanel';
 import { Visualizer } from './Visualizer';
 
 interface PlayerWindowProps {
   player: PlayerController;
-  windowLocked: boolean;
-  windowSeamBelow: boolean;
-  onToggleWindowLock: () => void;
   onOpenSettings: () => void;
   onPlayPause: () => void;
   onNext: () => void;
@@ -121,9 +119,6 @@ function repeatTitle(repeat: RepeatMode): string {
 
 export function PlayerWindow({
   player,
-  windowLocked,
-  windowSeamBelow,
-  onToggleWindowLock,
   onOpenSettings,
   onPlayPause,
   onNext,
@@ -193,13 +188,12 @@ export function PlayerWindow({
   const stereoOn = Boolean(currentSong) && statusTone !== 'error';
 
   return (
-    <section className={cn('window player-window', windowLocked && !windowSeamBelow && 'has-seam-top')} aria-label="LlamaDrome player">
+    <section className="window player-window" aria-label="LlamaDrome player">
       <TitleBar
         icon={<LlamaLogo size={16} />}
         title="LLAMADROME"
         actions={
           <>
-            <WindowLockButton locked={windowLocked} onToggle={onToggleWindowLock} />
             <button
               type="button"
               className="win-title-btn"
@@ -449,7 +443,8 @@ export function PlayerWindow({
               type="button"
               className={cn('lcd-btn', eqOpen && 'is-open', eqEnabled && 'is-on')}
               onClick={() => player.setEqOpen(!eqOpen)}
-              aria-pressed={eqOpen}
+              aria-expanded={eqOpen}
+              aria-controls="equalizer-panel"
               title={eqOpen ? 'Hide equalizer' : 'Show equalizer'}
             >
               <span className={cn('led', eqEnabled && 'is-on')} aria-hidden="true" />
@@ -487,6 +482,15 @@ export function PlayerWindow({
             </button>
           </div>
         </div>
+      </div>
+
+      <div
+        id="equalizer-panel"
+        className={cn('eq-drawer', eqOpen && 'is-open')}
+        aria-hidden={!eqOpen}
+        inert={!eqOpen}
+      >
+        <EqualizerPanel player={player} />
       </div>
     </section>
   );

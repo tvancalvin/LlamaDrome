@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import {
   EQ_FREQUENCIES,
   EQ_GAIN_LIMIT,
@@ -8,14 +7,7 @@ import {
   type PlayerControls,
 } from '../hooks/usePlayer';
 import { cn } from '../lib/format';
-import { LlamaLogo, RetroSlider, TitleBar, WindowLockButton } from './controls';
-
-interface EqualizerWindowProps {
-  player: PlayerControls;
-  windowLocked: boolean;
-  windowSeamBelow: boolean;
-  onToggleWindowLock: () => void;
-}
+import { RetroSlider } from './controls';
 
 function formatDb(value: number): string {
   const rounded = Math.round(value * 10) / 10;
@@ -30,30 +22,11 @@ function formatDbShort(value: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}`;
 }
 
-export function EqualizerWindow({ player, windowLocked, windowSeamBelow, onToggleWindowLock }: EqualizerWindowProps) {
+export function EqualizerPanel({ player }: { player: PlayerControls }) {
   const { eqEnabled, eqGains, preamp, preset } = player;
 
   return (
-    <section className={cn('window eq-window', !eqEnabled && 'eq-bypassed', windowLocked && windowSeamBelow && 'has-seam-top')} aria-label="Graphic equalizer">
-      <TitleBar
-        icon={<LlamaLogo size={18} />}
-        title="LLAMADROME EQUALIZER"
-        actions={
-          <>
-            <WindowLockButton locked={windowLocked} onToggle={onToggleWindowLock} />
-            <button
-              type="button"
-              className="win-close-btn"
-              onClick={() => window.winamp?.windowControl('close')}
-              aria-label="Close equalizer"
-              title="Close equalizer"
-            >
-              <X size={14} />
-            </button>
-          </>
-        }
-      />
-
+    <section className={cn('eq-panel', !eqEnabled && 'eq-bypassed')} aria-label="Graphic equalizer">
       <div className="eq-body">
         <div className="eq-top">
           <button
