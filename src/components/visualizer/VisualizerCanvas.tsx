@@ -96,7 +96,7 @@ export function VisualizerCanvas({ mode, frameRef }: VisualizerCanvasProps) {
           ]);
           if (cancelled) return;
           if (DANCER_CLIPS.length === 0) {
-            setError('No Dancer clips are bundled. Run the clip preprocessing tool, then rebuild the app.');
+            setError('No Trancer clips are bundled. Run the clip preprocessing tool, then rebuild the app.');
             return;
           }
           renderer = createDancerRenderer(canvas, DANCER_CLIPS);

@@ -25,7 +25,7 @@ export const VISUALIZER_MODES: VisualizerModeInfo[] = [
   { id: 'plasma', label: 'PLASMA', name: 'Plasma Flow', kind: 'webgl' },
   { id: 'tunnel', label: 'TUNNEL', name: 'Hypnotic Tunnel', kind: 'webgl' },
   { id: 'milk', label: 'MILK', name: 'Milk Warp', kind: 'webgl' },
-  { id: 'dancer', label: 'DANCER', name: 'Dancer Silhouette', kind: '2d' },
+  { id: 'dancer', label: 'TRANCER', name: 'Trancer', kind: '2d' },
 ];
 
 export const EMPTY_VISUALIZER_FRAME: VisualizerFrame = {

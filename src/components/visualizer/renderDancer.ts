@@ -14,12 +14,24 @@ const TRAIL_STEP_SECONDS = 0.07;
 /* Show the new clip partly on the switch frame, then fade it in quickly. */
 const CLIP_SWITCH_FADE_SECONDS = 0.24;
 const CLIP_SWITCH_FADE_LEAD_SECONDS = 0.08;
-/* Low bass pushes the silhouette in; detected beats add a short kick. */
-const BASS_ZOOM = 0.04;
-const BEAT_ZOOM = 0.015;
-/* Very short stages leave no room for zoom without touching the top overlay. */
-const ZOOM_MIN_STAGE_HEIGHT = 170;
-const ZOOM_FULL_STAGE_HEIGHT = 320;
+/* Low bass pushes the silhouette in; detected beats add a strong, short kick. */
+const BASS_ZOOM = 0.06;
+const BEAT_ZOOM = 0.18;
+/* Clip changes use alternating zoom jump cuts: a fast push into the cut, then a fast settle. */
+const CUT_ZOOM_IN = 0.3;
+const CUT_ZOOM_OUT = 0.34;
+const CUT_PUSH_SECONDS = 0.2;
+const CUT_ZOOM_SECONDS = 0.26;
+/* While the outgoing clip waits for a late beat, the zoom keeps drifting into the cut. */
+const CUT_HOLD_DRIFT = 0.06;
+const CUT_HOLD_DRIFT_SECONDS = 0.55;
+/* The backdrop follows the dancer zoom at lower strength so the layers shift with parallax. */
+const BACKDROP_PARALLAX = 0.45;
+/* Lowest background zoom: an outgoing cut with full hold drift (music zoom is off during a cut). */
+const BACKDROP_MIN_ZOOM = 1 - (CUT_ZOOM_OUT + CUT_HOLD_DRIFT) * BACKDROP_PARALLAX;
+/* Extra backdrop area on each side, at least enough to fill the canvas at the lowest zoom. */
+const BACKDROP_BLEED = Math.max(0.2, (1 / BACKDROP_MIN_ZOOM - 1) / 2);
+type CutZoomDirection = 'in' | 'out';
 
 type Rgb = readonly [number, number, number];
 
@@ -46,6 +58,15 @@ interface StageRect {
   height: number;
 }
 
+interface BackdropBleed {
+  x: number;
+  y: number;
+}
+
+function getBackdropBleed(width: number, height: number): BackdropBleed {
+  return { x: width * BACKDROP_BLEED, y: height * BACKDROP_BLEED };
+}
+
 type GradientStop = readonly [offset: number, color: string];
 
 function addStops(gradient: CanvasGradient, stops: readonly GradientStop[]): CanvasGradient {
@@ -60,6 +81,24 @@ function mixRgb(a: Rgb, b: Rgb, amount: number): Rgb {
 
 function rgba([r, g, b]: Rgb, alpha: number): string {
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+}
+
+/* Extend a horizontal gradient into the backdrop bleed with transparent edges. */
+function spanGradient(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  bleedX: number,
+  stops: readonly GradientStop[],
+): CanvasGradient {
+  const left = -bleedX;
+  const span = width + bleedX * 2;
+  const gradient = ctx.createLinearGradient(left, 0, left + span, 0);
+  if (bleedX > 0) gradient.addColorStop(0, stops[0][1]);
+  for (const [offset, color] of stops) {
+    gradient.addColorStop(clamp((offset * width + bleedX) / span, 0, 1), color);
+  }
+  if (bleedX > 0) gradient.addColorStop(1, stops[stops.length - 1][1]);
+  return gradient;
 }
 
 function getStageRect(
@@ -85,9 +124,15 @@ function drawBackdrop(
   width: number,
   height: number,
   stage: StageRect,
+  bleedX: number,
+  bleedY: number,
 ) {
+  const left = -bleedX;
+  const top = -bleedY;
+  const fullWidth = width + bleedX * 2;
+  const fullHeight = height + bleedY * 2;
   ctx.fillStyle = '#020406';
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(left, top, fullWidth, fullHeight);
 
   const centerX = width / 2;
   const glowY = stage.y + stage.height * 0.42;
@@ -100,19 +145,19 @@ function drawBackdrop(
       [1, 'rgba(0, 0, 0, 0)'],
     ],
   );
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(left, top, fullWidth, fullHeight);
 
   ctx.fillStyle = addStops(ctx.createLinearGradient(0, 0, width * 0.28, 0), [
     [0, 'rgba(255, 62, 165, 0.13)'],
     [1, 'rgba(255, 62, 165, 0)'],
   ]);
-  ctx.fillRect(0, 0, width * 0.28, height);
+  ctx.fillRect(left, top, width * 0.28 - left, fullHeight);
 
   ctx.fillStyle = addStops(ctx.createLinearGradient(width, 0, width * 0.72, 0), [
     [0, 'rgba(51, 232, 255, 0.12)'],
     [1, 'rgba(51, 232, 255, 0)'],
   ]);
-  ctx.fillRect(width * 0.72, 0, width * 0.28, height);
+  ctx.fillRect(width * 0.72, top, width + bleedX - width * 0.72, fullHeight);
 
   const floorTop = stage.y + stage.height * 0.73;
   const floorBottom = Math.min(height, stage.y + stage.height * 1.04);
@@ -134,7 +179,7 @@ function drawBackdrop(
   /* Perspective floor grid, kept low-contrast so the trails stay in front. */
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, floorTop, width, Math.max(0, floorBottom - floorTop));
+  ctx.rect(left, floorTop, fullWidth, Math.max(0, floorBottom - floorTop));
   ctx.clip();
   ctx.lineWidth = 1;
   const spacing = width / 12;
@@ -151,15 +196,15 @@ function drawBackdrop(
     const y = floorTop + (floorBottom - floorTop) * progress + 0.5;
     ctx.strokeStyle = `rgba(80, 220, 255, ${0.04 + progress * 0.08})`;
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
+    ctx.moveTo(left, y);
+    ctx.lineTo(width + bleedX, y);
     ctx.stroke();
   }
   ctx.restore();
 
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = addStops(ctx.createLinearGradient(0, 0, width, 0), [
+  ctx.strokeStyle = spanGradient(ctx, width, bleedX, [
     [0, 'rgba(57, 255, 150, 0)'],
     [0.2, 'rgba(51, 232, 255, 0.24)'],
     [0.5, 'rgba(255, 227, 74, 0.34)'],
@@ -168,8 +213,8 @@ function drawBackdrop(
   ]);
   ctx.lineWidth = Math.max(1, width * 0.0018);
   ctx.beginPath();
-  ctx.moveTo(0, floorTop + 0.5);
-  ctx.lineTo(width, floorTop + 0.5);
+  ctx.moveTo(left, floorTop + 0.5);
+  ctx.lineTo(width + bleedX, floorTop + 0.5);
   ctx.stroke();
   ctx.restore();
 
@@ -188,7 +233,7 @@ function drawBackdrop(
       [1, 'rgba(0, 0, 0, 0.42)'],
     ],
   );
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(left, top, fullWidth, fullHeight);
 }
 
 /* Music-driven glow and horizon flash. Silence leaves the backdrop unchanged. */
@@ -200,6 +245,8 @@ function drawMusicAccent(
   color: Rgb,
   strength: number,
   beat: number,
+  bleedX: number,
+  bleedY: number,
 ) {
   const pulse = strength * (0.6 + 0.4 * beat);
   if (pulse <= 0.01) return;
@@ -207,6 +254,8 @@ function drawMusicAccent(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
+  const left = -bleedX;
+  const top = -bleedY;
   const centerX = width / 2;
   const centerY = stage.y + stage.height * 0.46;
   const radius = Math.max(width, height) * 0.64;
@@ -218,10 +267,10 @@ function drawMusicAccent(
       [1, rgba(color, 0)],
     ],
   );
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(left, top, width + bleedX * 2, height + bleedY * 2);
 
   const floorTop = stage.y + stage.height * 0.73 + 0.5;
-  ctx.strokeStyle = addStops(ctx.createLinearGradient(0, 0, width, 0), [
+  ctx.strokeStyle = spanGradient(ctx, width, bleedX, [
     [0, rgba(color, 0)],
     [0.25, rgba(color, 0.3 * pulse)],
     [0.5, rgba(color, 0.55 * pulse)],
@@ -230,10 +279,33 @@ function drawMusicAccent(
   ]);
   ctx.lineWidth = 1 + 1.3 * beat;
   ctx.beginPath();
-  ctx.moveTo(0, floorTop);
-  ctx.lineTo(width, floorTop);
+  ctx.moveTo(left, floorTop);
+  ctx.lineTo(width + bleedX, floorTop);
   ctx.stroke();
   ctx.restore();
+}
+
+function cutZoomAmount(direction: CutZoomDirection): number {
+  return direction === 'in' ? CUT_ZOOM_IN : -CUT_ZOOM_OUT;
+}
+
+/* The outgoing clip accelerates into the cut. A late beat lets the zoom drift further into the cut. */
+function outgoingCutStrength(clip: DancerClip, clipTime: number): number {
+  const progress = clamp(1 - (clip.cycleSeconds - clipTime) / CUT_PUSH_SECONDS, 0, 1);
+  return progress * progress;
+}
+
+function cutHoldDrift(holdSeconds: number, direction: CutZoomDirection): number {
+  const hold = clamp(holdSeconds / CUT_HOLD_DRIFT_SECONDS, 0, 1);
+  const eased = hold * hold * (3 - 2 * hold);
+  return (direction === 'in' ? CUT_HOLD_DRIFT : -CUT_HOLD_DRIFT) * eased;
+}
+
+/* The new clip starts at the matching zoom and settles quickly back to the music zoom. */
+function incomingCutStrength(clipTime: number): number {
+  const progress = clamp(clipTime / CUT_ZOOM_SECONDS, 0, 1);
+  const remaining = 1 - progress;
+  return remaining * remaining * remaining;
 }
 
 function applyClipTransform(
@@ -270,6 +342,11 @@ export function createDancerRenderer(
   const playback = createDancerPlaybackState();
   let backdrop: HTMLCanvasElement | null = null;
   let backdropKey = '';
+  let cutCount = 0;
+  let cutDirection: CutZoomDirection = 'in';
+  let cutActive = false;
+  let activeCutAmount = 0;
+  let lastOutgoingCut: { direction: CutZoomDirection; amount: number; atHold: boolean } | null = null;
 
   const pathsFor = (clip: DancerClip): Array<Path2D | null> => {
     let cached = pathCache.get(clip);
@@ -286,22 +363,24 @@ export function createDancerRenderer(
     return cached;
   };
 
-  const rebuildBackdrop = (width: number, height: number, dpr: number) => {
+  const rebuildBackdrop = (width: number, height: number, dpr: number, stage: StageRect) => {
+    const bleed = getBackdropBleed(width, height);
+    const bleedX = bleed.x;
+    const bleedY = bleed.y;
+    const layerWidth = width + bleedX * 2;
+    const layerHeight = height + bleedY * 2;
     const layer = document.createElement('canvas');
-    layer.width = Math.max(1, Math.round(width * dpr));
-    layer.height = Math.max(1, Math.round(height * dpr));
+    layer.width = Math.max(1, Math.round(layerWidth * dpr));
+    layer.height = Math.max(1, Math.round(layerHeight * dpr));
     const layerCtx = layer.getContext('2d');
     if (!layerCtx) {
       backdrop = null;
       return;
     }
-    layerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawBackdrop(
-      layerCtx,
-      width,
-      height,
-      getStageRect(width, height, stageViewWidth, stageViewHeight),
-    );
+    const scaleX = layer.width / layerWidth;
+    const scaleY = layer.height / layerHeight;
+    layerCtx.setTransform(scaleX, 0, 0, scaleY, bleedX * scaleX, bleedY * scaleY);
+    drawBackdrop(layerCtx, width, height, stage, bleedX, bleedY);
     backdrop = layer;
     backdropKey = `${width}x${height}@${dpr}`;
   };
@@ -327,23 +406,10 @@ export function createDancerRenderer(
 
   const draw = (frame: VisualizerFrame, dynamics: VisualizerDynamics, time: number) => {
     const { width, height, dpr } = syncCanvas(canvas, ctx);
-    if (!backdrop || backdropKey !== `${width}x${height}@${dpr}`) {
-      rebuildBackdrop(width, height, dpr);
-    }
     const stage = getStageRect(width, height, stageViewWidth, stageViewHeight);
-
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    if (backdrop) {
-      ctx.drawImage(backdrop, 0, 0);
-    } else {
-      ctx.fillStyle = '#020406';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!backdrop || backdropKey !== `${width}x${height}@${dpr}`) {
+      rebuildBackdrop(width, height, dpr, stage);
     }
-    ctx.restore();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const bass = clamp(dynamics.bass, 0, 1);
     const mid = clamp(dynamics.mid, 0, 1);
@@ -355,7 +421,6 @@ export function createDancerRenderer(
     const warmAmount = totalWeight > 1e-4 ? bass / totalWeight : 0.5;
     const accentColor = mixRgb(ACCENT_COOL, ACCENT_WARM, warmAmount);
     const accentStrength = clamp(energy * 1.15 + beat * 0.35, 0, 1);
-    drawMusicAccent(ctx, width, height, stage, accentColor, accentStrength, beat);
 
     const current = advanceDancerPlayback(
       playback,
@@ -365,19 +430,82 @@ export function createDancerRenderer(
       dynamics.beatCount,
     );
     if (!current) return;
+    if (!frame.active) {
+      cutActive = false;
+      lastOutgoingCut = null;
+    } else if (current.musicSwitch) {
+      cutDirection = cutCount % 2 === 0 ? 'in' : 'out';
+      cutCount += 1;
+      cutActive = true;
+      if (
+        lastOutgoingCut &&
+        lastOutgoingCut.direction === cutDirection &&
+        lastOutgoingCut.atHold
+      ) {
+        activeCutAmount = lastOutgoingCut.amount;
+      } else {
+        activeCutAmount = cutZoomAmount(cutDirection);
+      }
+      lastOutgoingCut = null;
+    }
+    if (cutActive && current.clipTime >= CUT_ZOOM_SECONDS) {
+      cutActive = false;
+    }
+    let cutStrength = 0;
+    let cutAmount = 0;
+    if (cutActive) {
+      cutStrength = incomingCutStrength(current.clipTime);
+      cutAmount = activeCutAmount;
+    } else {
+      lastOutgoingCut = null;
+      if (frame.active && clips.length > 1) {
+        cutStrength = outgoingCutStrength(current.clip, current.clipTime);
+        if (cutStrength > 0) {
+          const nextDirection: CutZoomDirection = cutCount % 2 === 0 ? 'in' : 'out';
+          cutAmount = cutZoomAmount(nextDirection) + cutHoldDrift(current.holdSeconds, nextDirection);
+          lastOutgoingCut = {
+            direction: nextDirection,
+            amount: cutAmount,
+            atHold: current.holdSeconds > 0,
+          };
+        }
+      }
+    }
     const fade = clamp(
       (current.clipTime + CLIP_SWITCH_FADE_LEAD_SECONDS) / CLIP_SWITCH_FADE_SECONDS,
       0,
       1,
     );
-    const zoomRoom = clamp(
-      (stage.height - ZOOM_MIN_STAGE_HEIGHT) / (ZOOM_FULL_STAGE_HEIGHT - ZOOM_MIN_STAGE_HEIGHT),
-      0,
-      1,
-    );
-    const zoom = 1 + zoomRoom * (bass * BASS_ZOOM + beat * BEAT_ZOOM);
+    const musicZoom = bass * BASS_ZOOM + beat * BEAT_ZOOM;
+    const zoom = 1 + cutAmount * cutStrength + musicZoom * (1 - cutStrength);
+    const backgroundZoom = 1 + (zoom - 1) * BACKDROP_PARALLAX;
     const trailAccentMix = clamp(accentStrength * 0.2 + beat * 0.14, 0, 0.3);
     const trailAlphaBoost = 1 + 0.22 * beat;
+
+    const pivotX = stage.x + stage.width / 2;
+    const pivotY = stage.y + stage.height / 2;
+    const bleed = getBackdropBleed(width, height);
+    const bleedX = bleed.x;
+    const bleedY = bleed.y;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#020406';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.translate(pivotX, pivotY);
+    ctx.scale(backgroundZoom, backgroundZoom);
+    ctx.translate(-pivotX, -pivotY);
+    if (backdrop) {
+      ctx.drawImage(backdrop, -bleedX, -bleedY, width + bleedX * 2, height + bleedY * 2);
+    } else {
+      ctx.fillStyle = '#020406';
+      ctx.fillRect(-bleedX, -bleedY, width + bleedX * 2, height + bleedY * 2);
+    }
+    drawMusicAccent(ctx, width, height, stage, accentColor, accentStrength, beat, bleedX, bleedY);
+    ctx.restore();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     /* Oldest to newest, additive so overlapping trails glow like a light pen.
      * Trails stay inside the current clip so a clip change starts clean. */

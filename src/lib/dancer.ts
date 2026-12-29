@@ -2,7 +2,7 @@
  * Bundled Dancer clips and the playback that sequences them.
  * Vite imports every processed clip JSON file at build time, so the packaged
  * app does not fetch clip data from disk at runtime. This module is loaded
- * only when Dancer mode is selected.
+ * only when Trancer mode is selected.
  */
 
 interface RawDancerClip {
@@ -33,9 +33,15 @@ export interface DancerFrameSample {
   frameIndex: number;
   /** Time into the current clip. Idle playback lets this run on so the clip loops. */
   clipTime: number;
+  /** True when this sample starts a different clip than the previous sample. */
+  switched: boolean;
+  /** True when the clip changed during active music playback. */
+  musicSwitch: boolean;
+  /** Time the active clip has waited at its loop end for the next beat. */
+  holdSeconds: number;
 }
 
-/* With no music, Dancer shows only this clip and loops it forward and back. */
+/* With no music, Trancer shows only this clip and loops it forward and back. */
 export const DANCER_IDLE_CLIP_ID = 'Silhouette_woman_dancing_205d6b8e';
 
 const clipModules = import.meta.glob('../generated/dancer/*.json', {
@@ -167,6 +173,8 @@ export function advanceDancerPlayback(
     state.clipIndex = 0;
     state.clipStart = time;
   }
+  let switched = false;
+  let musicSwitch = false;
 
   const count = Number.isFinite(beatCount) ? Math.max(0, Math.floor(beatCount)) : 0;
   if (state.lastBeatCount === null) state.lastBeatCount = count;
@@ -180,6 +188,7 @@ export function advanceDancerPlayback(
       clips.findIndex((clip) => clip.id === DANCER_IDLE_CLIP_ID),
     );
     if (state.mode !== 'idle' || state.clipIndex !== idleIndex) {
+      switched = state.clipIndex !== idleIndex;
       state.clipIndex = idleIndex;
       state.clipStart = time;
     }
@@ -191,10 +200,14 @@ export function advanceDancerPlayback(
       clip: idleClip,
       frameIndex: dancerFrameIndexAt(idleClip, idleTime),
       clipTime: idleTime,
+      switched,
+      musicSwitch: false,
+      holdSeconds: 0,
     };
   }
 
   if (state.mode === 'idle') {
+    switched = state.clipIndex !== 0;
     state.clipIndex = 0;
     state.clipStart = time;
   }
@@ -202,6 +215,7 @@ export function advanceDancerPlayback(
 
   let clip = clips[state.clipIndex];
   let clipTime = Math.max(0, time - (state.clipStart ?? time));
+  let holdSeconds = 0;
   const atEnd = clipTime >= clip.cycleSeconds;
   const hasRecentBeat =
     state.lastBeatAt !== null && time - state.lastBeatAt <= RECENT_BEAT_SECONDS;
@@ -212,12 +226,16 @@ export function advanceDancerPlayback(
     atEnd && hasRecentBeat && clipTime - clip.cycleSeconds >= BEAT_HOLD_SECONDS;
 
   if (beatSwitch || beatlessEnd || holdExpired) {
-    state.clipIndex = (state.clipIndex + 1) % clips.length;
+    const nextIndex = (state.clipIndex + 1) % clips.length;
+    switched = nextIndex !== state.clipIndex;
+    musicSwitch = switched;
+    state.clipIndex = nextIndex;
     state.clipStart = time;
     clip = clips[state.clipIndex];
     clipTime = 0;
   } else if (atEnd) {
     /* Hold the standing frame until the next beat arrives. */
+    holdSeconds = Math.max(0, clipTime - clip.cycleSeconds);
     clipTime = clip.cycleSeconds;
   }
 
@@ -226,5 +244,8 @@ export function advanceDancerPlayback(
     clip,
     frameIndex: dancerFrameIndexAt(clip, clipTime),
     clipTime,
+    switched,
+    musicSwitch,
+    holdSeconds,
   };
 }
