@@ -8,10 +8,12 @@ import {
   type PlayerControls,
 } from '../hooks/usePlayer';
 import { cn } from '../lib/format';
-import { LlamaLogo, RetroSlider, TitleBar } from './controls';
+import { LlamaLogo, RetroSlider, TitleBar, WindowLockButton } from './controls';
 
 interface EqualizerWindowProps {
   player: PlayerControls;
+  windowLocked: boolean;
+  onToggleWindowLock: () => void;
 }
 
 function formatDb(value: number): string {
@@ -27,7 +29,7 @@ function formatDbShort(value: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}`;
 }
 
-export function EqualizerWindow({ player }: EqualizerWindowProps) {
+export function EqualizerWindow({ player, windowLocked, onToggleWindowLock }: EqualizerWindowProps) {
   const { eqEnabled, eqGains, preamp, preset } = player;
 
   return (
@@ -36,15 +38,18 @@ export function EqualizerWindow({ player }: EqualizerWindowProps) {
         icon={<LlamaLogo size={18} />}
         title="LLAMADROME EQUALIZER"
         actions={
-          <button
-            type="button"
-            className="win-close-btn"
-            onClick={() => window.winamp?.windowControl('close')}
-            aria-label="Close equalizer"
-            title="Close equalizer"
-          >
-            <X size={14} />
-          </button>
+          <>
+            <WindowLockButton locked={windowLocked} onToggle={onToggleWindowLock} />
+            <button
+              type="button"
+              className="win-close-btn"
+              onClick={() => window.winamp?.windowControl('close')}
+              aria-label="Close equalizer"
+              title="Close equalizer"
+            >
+              <X size={14} />
+            </button>
+          </>
         }
       />
 

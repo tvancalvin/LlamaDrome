@@ -54,10 +54,12 @@ const ALLOWED_ENDPOINTS = new Set([
   'getInternetRadioStations',
 ]);
 const AUX_ROLES = ['library', 'playlist', 'equalizer', 'visualizer'];
+/* The Player and Equalizer always use the same width, like the classic WinAmp pair. */
 const PLAYER_COMPACT_WIDTH = 392;
 const PLAYER_COMPACT_HEIGHT = 258;
-const EQUALIZER_WIDTH = 392;
+const EQUALIZER_WIDTH = PLAYER_COMPACT_WIDTH;
 const EQUALIZER_HEIGHT = 228;
+const LOCKABLE_ROLES = ['player', 'equalizer'];
 const FIXED_WINDOW_SIZES = {
   player: { width: PLAYER_COMPACT_WIDTH, height: PLAYER_COMPACT_HEIGHT },
   equalizer: { width: EQUALIZER_WIDTH, height: EQUALIZER_HEIGHT },
@@ -128,6 +130,19 @@ let quitting = false;
 let lastPlayerState = null;
 let auxWindows = { library: null, playlist: null, equalizer: null, visualizer: null };
 let windowStates = {};
+/*
+ * On X11, a frameless window can map slightly larger and shifted from the
+ * requested bounds. The Player and Equalizer keep their logical (requested)
+ * bounds, fit the on-screen size to the fixed size, and use that same logical
+ * space for lock moves and saved positions.
+ */
+const fixedWindow = {
+  player: { requested: null, actual: null, calibrated: null, fitting: false, fitToken: 0 },
+  equalizer: { requested: null, actual: null, calibrated: null, fitting: false, fitToken: 0 },
+};
+const lockIgnoreUntil = { player: 0, equalizer: 0 };
+let fixedWidthRequest = null;
+let lockAlignTimer = null;
 let windowSaveTimer = null;
 let pendingFocusRole = null;
 let tray = null;
@@ -753,6 +768,7 @@ function registerIpc() {
       platform: process.platform,
       auth: publicAuth(currentAuth),
       info: currentServerInfo,
+      locked: windowLocked(),
     };
   });
 
@@ -821,6 +837,21 @@ function registerIpc() {
       if (win.isMaximized()) win.unmaximize();
       else win.maximize();
     } else if (action === 'close') win.close();
+  });
+
+  const lockSenderAllowed = (event) => {
+    const eq = auxWindows.equalizer;
+    const fromPlayer = Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+    const fromEqualizer = Boolean(eq && !eq.isDestroyed() && event.sender === eq.webContents);
+    return fromPlayer || fromEqualizer;
+  };
+
+  ipcMain.handle('winamp:get-window-lock', (event) => (lockSenderAllowed(event) ? windowLocked() : false));
+
+  ipcMain.handle('winamp:set-window-lock', (event, value) => {
+    if (!lockSenderAllowed(event)) return windowLocked();
+    setWindowLocked(value === true);
+    return windowLocked();
   });
 
   ipcMain.handle('nd:restore', async () => {
@@ -915,7 +946,10 @@ function persistWindowStates() {
       const bounds = windowBoundsForState(role, win);
       if (bounds) states[role] = bounds;
     }
-    if (mainWindow && !mainWindow.isDestroyed() && desktopMode) states.player = mainWindow.getNormalBounds();
+    if (mainWindow && !mainWindow.isDestroyed() && desktopMode) {
+      const bounds = windowBoundsForState('player', mainWindow);
+      if (bounds) states.player = bounds;
+    }
     windowStates = states;
     fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
     fs.writeFileSync(windowStatePath(), JSON.stringify(states));
@@ -941,6 +975,16 @@ const visualizerBoundsOffsets = new WeakMap();
  * each start reproduces the same on-screen size and position.
  */
 function windowBoundsForState(role, win) {
+  const fixed = fixedWindow[role];
+  if (fixed && fixed.requested) {
+    const size = FIXED_WINDOW_SIZES[role];
+    return {
+      x: fixed.requested.x,
+      y: fixed.requested.y,
+      width: size.width,
+      height: size.height,
+    };
+  }
   const actual = win.getNormalBounds();
   if (role !== 'visualizer') return actual;
   const offset = visualizerBoundsOffsets.get(win);
@@ -960,6 +1004,298 @@ function rememberWindowBounds(role, win) {
   if (!bounds) return;
   windowStates[role] = bounds;
   scheduleSaveWindowStates();
+}
+
+/* Player and Equalizer lock and fixed-size windows. */
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function windowLocked() {
+  return windowStates.locked === true;
+}
+
+function lockableWindow(role) {
+  return role === 'player' ? mainWindow : role === 'equalizer' ? auxWindows.equalizer : null;
+}
+
+function fixedDims(role) {
+  const state = fixedWindow[role];
+  const size = FIXED_WINDOW_SIZES[role];
+  return state && state.calibrated ? state.calibrated : size;
+}
+
+function setFixedRequested(role, bounds) {
+  const state = fixedWindow[role];
+  const size = FIXED_WINDOW_SIZES[role];
+  if (!state || !size) return;
+  state.requested = {
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: size.width,
+    height: size.height,
+  };
+  state.actual = null;
+}
+
+function resetFixedWindow(role) {
+  const state = fixedWindow[role];
+  if (!state) return;
+  state.requested = null;
+  state.actual = null;
+  state.fitting = false;
+  state.fitToken += 1;
+  lockIgnoreUntil[role] = 0;
+}
+
+/*
+ * Fit a fixed-size window to its exact target size. With fractional display
+ * scaling, X11 can round a requested size up or down, so correct the request
+ * until the real on-screen size matches the target. One shared width request
+ * keeps the Player and Equalizer at the same physical width; each window
+ * calibrates its own height once, then reuses that size for later shows.
+ */
+async function waitForStableFixedBounds(token, win, state) {
+  let settled = win.getBounds();
+  for (let check = 0; check < 8; check += 1) {
+    await wait(80);
+    if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return null;
+    const next = win.getBounds();
+    const same = next.x === settled.x && next.y === settled.y && next.width === settled.width && next.height === settled.height;
+    settled = next;
+    if (same) break;
+  }
+  return settled;
+}
+
+function finishFixedWindowFit(role, win, state, settled) {
+  state.actual = settled;
+  state.fitting = false;
+  if (!win.isDestroyed()) {
+    lockIgnoreUntil[role] = Date.now() + 250;
+    rememberWindowBounds(role, win);
+  }
+  if (windowLocked()) scheduleLockAlignment();
+}
+
+async function fitFixedWindow(role) {
+  const win = lockableWindow(role);
+  const state = fixedWindow[role];
+  const size = FIXED_WINDOW_SIZES[role];
+  if (!win || win.isDestroyed() || !state || !size || !win.isVisible()) return;
+  const token = ++state.fitToken;
+  state.fitting = true;
+  if (role === 'equalizer' && fixedWidthRequest === null) {
+    /* Wait briefly for the Player to pick the shared width request. */
+    for (let i = 0; i < 24 && fixedWidthRequest === null && fixedWindow.player.fitting; i += 1) {
+      await wait(50);
+      if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return;
+    }
+  }
+  const start = state.requested ?? state.actual ?? win.getBounds();
+  const baseX = Math.round(start.x);
+  const baseY = Math.round(start.y);
+  if (state.calibrated && fixedWidthRequest !== null) {
+    /* Apply the known good request size once; the window manager handles it. */
+    const requested = { x: baseX, y: baseY, width: fixedWidthRequest, height: state.calibrated.height };
+    state.requested = requested;
+    lockIgnoreUntil[role] = Date.now() + 250;
+    win.setBounds(requested);
+    await wait(110);
+    if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return;
+    const settled = await waitForStableFixedBounds(token, win, state);
+    if (!settled) return;
+    finishFixedWindowFit(role, win, state, settled);
+    return;
+  }
+  const calibrateWidth = fixedWidthRequest === null;
+  let width = fixedWidthRequest ?? (state.calibrated ? state.calibrated.width : size.width);
+  let height = state.calibrated ? state.calibrated.height : size.height;
+  let best = null;
+  let matched = false;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return;
+    const requested = { x: baseX, y: baseY, width, height };
+    state.requested = requested;
+    lockIgnoreUntil[role] = Date.now() + 250;
+    win.setBounds(requested);
+    await wait(110);
+    if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return;
+    const actual = win.getBounds();
+    state.actual = actual;
+    const errorWidth = actual.width - size.width;
+    const errorHeight = actual.height - size.height;
+    const widthDone = !calibrateWidth || errorWidth === 0;
+    const score = Math.abs(errorHeight) + (calibrateWidth ? Math.abs(errorWidth) : 0);
+    if (!best || score < best.score) best = { width, height, score };
+    if (widthDone && errorHeight === 0) {
+      if (calibrateWidth) fixedWidthRequest = width;
+      state.calibrated = { width, height };
+      matched = true;
+      break;
+    }
+    if (calibrateWidth) width -= errorWidth;
+    height -= errorHeight;
+  }
+  if (token !== state.fitToken) return;
+  if (!matched && best) {
+    /* Keep the closest size when no exact fit is possible. */
+    if (calibrateWidth && fixedWidthRequest === null) fixedWidthRequest = best.width;
+    state.calibrated = { width: fixedWidthRequest ?? best.width, height: best.height };
+    state.requested = { x: baseX, y: baseY, width: state.calibrated.width, height: state.calibrated.height };
+    lockIgnoreUntil[role] = Date.now() + 250;
+    win.setBounds(state.requested);
+    await wait(110);
+    if (token !== state.fitToken || win.isDestroyed() || !win.isVisible()) return;
+  }
+  const settled = await waitForStableFixedBounds(token, win, state);
+  if (!settled) return;
+  finishFixedWindowFit(role, win, state, settled);
+}
+
+function prepareFixedWindowOnShow(role) {
+  const win = lockableWindow(role);
+  const state = fixedWindow[role];
+  const size = FIXED_WINDOW_SIZES[role];
+  if (!win || win.isDestroyed() || !state || !size || !desktopMode) return;
+  if (role === 'equalizer' && windowLocked()) {
+    const position = equalizerSnapPosition(size);
+    if (position) {
+      state.requested = { x: position.x, y: position.y, width: size.width, height: size.height };
+    }
+  }
+  if (!state.requested) {
+    const bounds = win.getBounds();
+    state.requested = { x: bounds.x, y: bounds.y, width: size.width, height: size.height };
+  }
+  void fitFixedWindow(role);
+}
+
+function handleFixedWindowMove(role, win) {
+  const state = fixedWindow[role];
+  if (!state || win.isDestroyed()) return;
+  if (role === 'player' && !desktopMode) return;
+  if (win.isMinimized() || !win.isVisible()) return;
+  const actual = win.getBounds();
+  const previous = state.actual;
+  if (!previous || !state.requested) {
+    state.actual = actual;
+    return;
+  }
+  /* A fixed window keeps its size. Large bounds changes come from the window manager changing state, not from a drag. */
+  if (Math.abs(actual.width - previous.width) > 2 || Math.abs(actual.height - previous.height) > 2) return;
+  /* Skip every move event that our own setBounds call caused, not only the first one. */
+  const programmatic = Date.now() < lockIgnoreUntil[role];
+  state.actual = actual;
+  if (programmatic || state.fitting) return;
+  const dx = actual.x - previous.x;
+  const dy = actual.y - previous.y;
+  if (dx === 0 && dy === 0) return;
+  state.requested = { ...state.requested, x: state.requested.x + dx, y: state.requested.y + dy };
+  if (windowLocked()) moveLockedPartner(role, dx, dy);
+}
+
+function moveLockedPartner(role, dx, dy) {
+  const otherRole = role === 'player' ? 'equalizer' : 'player';
+  const other = lockableWindow(otherRole);
+  const state = fixedWindow[otherRole];
+  const size = FIXED_WINDOW_SIZES[otherRole];
+  if (!other || other.isDestroyed() || !other.isVisible() || other.isMinimized() || !state || !size) return;
+  if (state.fitting) return;
+  const base = state.requested ?? state.actual ?? other.getBounds();
+  const dims = fixedDims(otherRole);
+  const requested = {
+    x: Math.round(base.x + dx),
+    y: Math.round(base.y + dy),
+    width: dims.width,
+    height: dims.height,
+  };
+  state.requested = requested;
+  lockIgnoreUntil[otherRole] = Date.now() + 250;
+  other.setBounds(requested);
+  scheduleLockAlignment();
+}
+
+function scheduleLockAlignment() {
+  if (lockAlignTimer) clearTimeout(lockAlignTimer);
+  lockAlignTimer = setTimeout(() => {
+    lockAlignTimer = null;
+    alignLockedPair();
+  }, 220);
+}
+
+function alignLockedPair() {
+  if (!windowLocked() || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return;
+  const eq = auxWindows.equalizer;
+  const state = fixedWindow.equalizer;
+  if (!eq || eq.isDestroyed() || !eq.isVisible() || eq.isMinimized() || !state || !state.requested || !state.calibrated) return;
+  if (state.fitting || fixedWindow.player.fitting) return;
+  const playerBounds = mainWindow.getBounds();
+  const eqBounds = eq.getBounds();
+  const playerRequestedY = fixedWindow.player.requested ? fixedWindow.player.requested.y : playerBounds.y;
+  const placedBelow = state.requested.y >= playerRequestedY;
+  const targetX = playerBounds.x;
+  const targetY = placedBelow ? playerBounds.y + playerBounds.height : playerBounds.y - eqBounds.height;
+  const errorX = eqBounds.x - targetX;
+  const errorY = eqBounds.y - targetY;
+  if (errorX === 0 && errorY === 0) return;
+  const dims = fixedDims('equalizer');
+  const requested = {
+    x: Math.round(state.requested.x - errorX),
+    y: Math.round(state.requested.y - errorY),
+    width: dims.width,
+    height: dims.height,
+  };
+  state.requested = requested;
+  lockIgnoreUntil.equalizer = Date.now() + 250;
+  eq.setBounds(requested);
+}
+
+function equalizerSnapPosition(eqBounds) {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return null;
+  const player = fixedWindow.player.requested ?? mainWindow.getBounds();
+  const playerHeight = FIXED_WINDOW_SIZES.player.height;
+  const area = screen.getDisplayMatching(player).workArea;
+  const x = Math.min(Math.max(player.x, area.x), area.x + Math.max(0, area.width - eqBounds.width));
+  let y = player.y + playerHeight;
+  if (y + eqBounds.height > area.y + area.height) {
+    const above = player.y - eqBounds.height;
+    if (above >= area.y) y = above;
+    else y = Math.max(area.y, area.y + area.height - eqBounds.height);
+  }
+  return { x, y };
+}
+
+function snapEqualizerToPlayer() {
+  const eq = auxWindows.equalizer;
+  const state = fixedWindow.equalizer;
+  const size = FIXED_WINDOW_SIZES.equalizer;
+  if (!eq || eq.isDestroyed() || !eq.isVisible() || eq.isMinimized() || !state || state.fitting) return;
+  const position = equalizerSnapPosition(size);
+  if (!position) return;
+  const dims = fixedDims('equalizer');
+  const requested = { x: position.x, y: position.y, width: dims.width, height: dims.height };
+  state.requested = requested;
+  lockIgnoreUntil.equalizer = Date.now() + 250;
+  eq.setBounds(requested);
+  scheduleLockAlignment();
+}
+
+function setWindowLocked(locked) {
+  const next = locked === true;
+  if (windowLocked() === next) return;
+  windowStates.locked = next;
+  scheduleSaveWindowStates();
+  if (next) snapEqualizerToPlayer();
+  else if (lockAlignTimer) {
+    clearTimeout(lockAlignTimer);
+    lockAlignTimer = null;
+  }
+  for (const role of LOCKABLE_ROLES) {
+    const win = lockableWindow(role);
+    if (win && !win.isDestroyed()) win.webContents.send('winamp:window-lock', next);
+  }
 }
 
 function clampSavedBounds(saved, fallback, minWidth, minHeight) {
@@ -1050,10 +1386,10 @@ function defaultLayout(area) {
 function resolveRoleBounds(role) {
   const fallback = defaultLayout(primaryWorkArea())[role];
   const saved = windowStates[role];
-  /* The Player and Equalizer keep their saved position and width, but always use the current tight height. */
+  /* The Player and Equalizer keep their saved position, but always use the fixed width and height. */
   const fixedSize = FIXED_WINDOW_SIZES[role];
   if (fixedSize) {
-    const fixed = saved ? { ...saved, height: fixedSize.height } : null;
+    const fixed = saved ? { ...saved, width: fixedSize.width, height: fixedSize.height } : null;
     return clampSavedBounds(fixed, fallback, fixedSize.width, fixedSize.height);
   }
   if (role === 'library') return clampSavedBounds(saved, fallback, LIBRARY_MIN_WIDTH, LIBRARY_MIN_HEIGHT);
@@ -1106,10 +1442,21 @@ function sendMaximized(win, value) {
 }
 
 function attachWindowTracking(role, win) {
-  win.on('move', () => rememberWindowBounds(role, win));
+  win.on('move', () => {
+    if (FIXED_WINDOW_SIZES[role]) handleFixedWindowMove(role, win);
+    rememberWindowBounds(role, win);
+  });
   win.on('resize', () => rememberWindowBounds(role, win));
   win.on('maximize', () => sendMaximized(win, true));
   win.on('unmaximize', () => sendMaximized(win, false));
+  if (LOCKABLE_ROLES.includes(role)) {
+    win.on('show', () => prepareFixedWindowOnShow(role));
+    win.on('restore', () => {
+      const state = fixedWindow[role];
+      if (state && !win.isDestroyed()) state.actual = win.getBounds();
+      if (windowLocked()) scheduleLockAlignment();
+    });
+  }
 }
 
 function roleFlag(role) {
@@ -1374,6 +1721,13 @@ function broadcastAuth() {
 function createAuxWindow(role) {
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   const bounds = resolveRoleBounds(role);
+  if (role === 'equalizer' && windowLocked()) {
+    const position = equalizerSnapPosition(bounds);
+    if (position) {
+      bounds.x = position.x;
+      bounds.y = position.y;
+    }
+  }
   const fixed = role === 'equalizer';
   const titles = { library: 'Library', playlist: 'Playlist', equalizer: 'Equalizer', visualizer: 'Visualizer' };
   const minWidth =
@@ -1398,6 +1752,7 @@ function createAuxWindow(role) {
   });
 
   auxWindows[role] = win;
+  if (role === 'equalizer') setFixedRequested('equalizer', bounds);
   if (role === 'visualizer') visualizerRequestedBounds.set(win, { ...bounds });
   attachWindowSecurity(win);
   attachWindowTracking(role, win);
@@ -1430,6 +1785,7 @@ function createAuxWindow(role) {
   });
   win.on('closed', () => {
     if (auxWindows[role] === win) auxWindows[role] = null;
+    if (role === 'equalizer') resetFixedWindow('equalizer');
   });
   win.on('close', (event) => {
     if (quitting) return;
@@ -1478,6 +1834,7 @@ function destroyAuxWindows() {
     auxWindows[role] = null;
     if (win && !win.isDestroyed()) win.destroy();
   }
+  resetFixedWindow('equalizer');
   pendingFocusRole = null;
 }
 
@@ -1486,7 +1843,12 @@ function enterDesktopMode() {
   hiddenToTray = false;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const bounds = resolveRoleBounds('player');
+  const state = fixedWindow.player;
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  state.fitToken += 1;
+  state.fitting = true;
+  setFixedRequested('player', bounds);
+  lockIgnoreUntil.player = Date.now() + 400;
   mainWindow.setResizable(true);
   mainWindow.setMinimumSize(PLAYER_COMPACT_WIDTH, PLAYER_COMPACT_HEIGHT);
   mainWindow.setBounds(bounds);
@@ -1494,6 +1856,7 @@ function enterDesktopMode() {
   mainWindow.setMaximizable(false);
   mainWindow.setBackgroundColor('#343457');
   mainWindow.show();
+  void fitFixedWindow('player');
   applyAuxVisibility();
   refreshTrayMenu();
 }
@@ -1502,6 +1865,7 @@ function enterConnectMode() {
   desktopMode = false;
   hiddenToTray = false;
   lastPlayerState = null;
+  resetFixedWindow('player');
   destroyAuxWindows();
   updateMprisFromState(null);
   refreshTrayMenu();
@@ -1520,6 +1884,7 @@ function createPlayerWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   desktopMode = Boolean(currentAuth);
   const bounds = desktopMode ? resolveRoleBounds('player') : connectWindowBounds();
+  if (desktopMode) setFixedRequested('player', bounds);
   mainWindow = new BrowserWindow({
     ...bounds,
     minWidth: desktopMode ? PLAYER_COMPACT_WIDTH : CONNECT_MIN_WIDTH,
@@ -1550,6 +1915,7 @@ function createPlayerWindow() {
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
+    resetFixedWindow('player');
     if (!quitting) app.quit();
   });
   loadRoleWindow(mainWindow, 'player');
@@ -1588,6 +1954,10 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', () => {
     quitting = true;
+    if (lockAlignTimer) {
+      clearTimeout(lockAlignTimer);
+      lockAlignTimer = null;
+    }
     persistWindowStates();
     if (tray) {
       try {

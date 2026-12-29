@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const config =
-  ipcRenderer.sendSync('winamp:config') || { mediaBase: '', platform: '', auth: null, info: null };
+  ipcRenderer.sendSync('winamp:config') || { mediaBase: '', platform: '', auth: null, info: null, locked: false };
 
 function subscribe(channel, callback) {
   const listener = (_event, payload) => callback(payload);
@@ -16,11 +16,15 @@ contextBridge.exposeInMainWorld('winamp', {
   mediaBase: config.mediaBase,
   initialAuth: config.auth ?? null,
   initialInfo: config.info ?? null,
+  windowLocked: Boolean(config.locked),
   connect: (input) => ipcRenderer.invoke('nd:connect', input),
   restore: () => ipcRenderer.invoke('nd:restore'),
   disconnect: () => ipcRenderer.invoke('nd:disconnect'),
   api: (endpoint, params) => ipcRenderer.invoke('nd:api', endpoint, params),
   windowControl: (action) => ipcRenderer.send('winamp:window-control', action),
+  getWindowLocked: () => ipcRenderer.invoke('winamp:get-window-lock'),
+  setWindowLocked: (locked) => ipcRenderer.invoke('winamp:set-window-lock', Boolean(locked)),
+  onWindowLockChange: (callback) => subscribe('winamp:window-lock', (locked) => callback(Boolean(locked))),
   onMaximizeChange: (callback) => subscribe('winamp:maximized', (maximized) => callback(Boolean(maximized))),
   onAuthChanged: (callback) =>
     subscribe('winamp:auth-changed', (payload) =>

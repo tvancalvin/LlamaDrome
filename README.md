@@ -30,7 +30,8 @@ These screenshots use a demo library and a local demo server.
 - 10-band graphic equalizer with a gain slider, 16 presets, and an enable toggle.
 - Playlist window with queue controls and track playback. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
 - Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. It has its own resizable window.
-- Five independent windows that remember their size and position.
+- Five windows that remember their position. The Library, Playlist, and Visualizer also remember their size. The Player and Equalizer have the same fixed width.
+- Player and Equalizer lock together and move as one pair, like classic WinAmp. When locked, the Equalizer sits flush below the Player, or above it when there is no room below. The lock state is saved across restarts.
 - Saved login using a salted Subsonic token. The password is never stored, and the token uses the operating system's secure storage when available.
 - Classic WinAmp keyboard shortcuts that work from every window.
 
@@ -75,7 +76,7 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
    - Example address: `https://music.example.com`
    - If you leave out `/navidrome` or port `4533`, the app tries the common Navidrome addresses for you.
 2. Turn on **Keep me signed in on this computer** to save a salted login token.
-3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them. Use **Playlists** in the Library to manage Navidrome playlists, **Smart Views** for automatic views and saved rule-based smart playlists, or **Radio** to play Internet Radio stations from Navidrome.
+3. Use the **EQ**, **PL**, **LIB**, and **VIZ** buttons on the Player to open the other windows. Their positions are saved when you move them. Click the lock button in the Player or Equalizer title bar to lock them together: the Equalizer snaps flush to the Player (below, or above when there is no room below), both windows move as one pair, and the lock state is saved. Use **Playlists** in the Library to manage Navidrome playlists, **Smart Views** for automatic views and saved rule-based smart playlists, or **Radio** to play Internet Radio stations from Navidrome.
 4. Use **AUTO DJ** and **XFADE** on the Player for hands-free playback. Radio streams show LIVE and cannot be seeked.
 5. In the Visualizer, pick a mode from the bottom bar or press `1`–`6`.
 

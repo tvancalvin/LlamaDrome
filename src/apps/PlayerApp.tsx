@@ -6,6 +6,7 @@ import { useAuthSession } from '../hooks/useAuthSession';
 import { usePlayer } from '../hooks/usePlayer';
 import { usePlayerHost } from '../hooks/usePlayerHost';
 import { useVisualizerFeed } from '../hooks/useVisualizerFeed';
+import { useWindowLock } from '../hooks/useWindowLock';
 import { useToast } from '../hooks/useToast';
 import { TopBar } from '../components/TopBar';
 import { ConnectModal, ConnectScreen } from '../components/Connect';
@@ -16,6 +17,7 @@ import { ToastBanner } from '../components/ToastBanner';
 export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   const { auth, setAuth, serverInfo, setServerInfo, booting, client } = useAuthSession(bridge);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { locked: windowLocked, toggle: toggleWindowLock } = useWindowLock(bridge);
   const { toast, showToast } = useToast();
   const fallbackBusyRef = useRef(false);
 
@@ -298,6 +300,8 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         <div className="solo-window">
           <PlayerWindow
             player={player}
+            windowLocked={windowLocked}
+            onToggleWindowLock={toggleWindowLock}
             onOpenSettings={() => setSettingsOpen(true)}
             onPlayPause={handlePlayPause}
             onNext={handleNext}

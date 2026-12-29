@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Minus, Server, Volume2, VolumeX, X } from 'lucide-react';
 import type { PlayerController, RepeatMode } from '../hooks/usePlayer';
 import { cn, formatTime, pad2 } from '../lib/format';
-import { LlamaLogo, RetroSlider, SegmentDisplay, TitleBar } from './controls';
+import { LlamaLogo, RetroSlider, SegmentDisplay, TitleBar, WindowLockButton } from './controls';
 import { Visualizer } from './Visualizer';
 
 interface PlayerWindowProps {
   player: PlayerController;
+  windowLocked: boolean;
+  onToggleWindowLock: () => void;
   onOpenSettings: () => void;
   onPlayPause: () => void;
   onNext: () => void;
@@ -118,6 +120,8 @@ function repeatTitle(repeat: RepeatMode): string {
 
 export function PlayerWindow({
   player,
+  windowLocked,
+  onToggleWindowLock,
   onOpenSettings,
   onPlayPause,
   onNext,
@@ -193,6 +197,7 @@ export function PlayerWindow({
         title="LLAMADROME"
         actions={
           <>
+            <WindowLockButton locked={windowLocked} onToggle={onToggleWindowLock} />
             <button
               type="button"
               className="win-title-btn"

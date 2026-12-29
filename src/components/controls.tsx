@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { Lock, LockOpen } from 'lucide-react';
 import { clamp, cn } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
@@ -323,5 +324,20 @@ export function TitleBar({
         {actions && <div className="win-titlebar-actions">{actions}</div>}
       </div>
     </div>
+  );
+}
+
+export function WindowLockButton({ locked, onToggle }: { locked: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className={cn('win-title-btn', locked && 'is-on')}
+      onClick={onToggle}
+      aria-pressed={locked}
+      title={locked ? 'Unlock the Player and Equalizer' : 'Lock the Player and Equalizer so they move together'}
+      aria-label={locked ? 'Unlock player and equalizer' : 'Lock player and equalizer'}
+    >
+      {locked ? <Lock size={10} /> : <LockOpen size={10} />}
+    </button>
   );
 }
