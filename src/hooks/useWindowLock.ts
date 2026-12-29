@@ -4,6 +4,7 @@ import type { ElectronBridge } from '../types';
 /* Keep one lock state for the Player and Equalizer title bars. */
 export function useWindowLock(bridge: ElectronBridge) {
   const [locked, setLocked] = useState(bridge.windowLocked);
+  const [seamBelow, setSeamBelow] = useState(bridge.windowSeamBelow);
   const lockedRef = useRef(bridge.windowLocked);
 
   const applyLocked = useCallback((value: boolean) => {
@@ -14,7 +15,9 @@ export function useWindowLock(bridge: ElectronBridge) {
   useEffect(() => {
     let cancelled = false;
     applyLocked(bridge.windowLocked);
+    setSeamBelow(bridge.windowSeamBelow);
     const off = bridge.onWindowLockChange((value) => applyLocked(Boolean(value)));
+    const offSeam = bridge.onWindowLockSeamChange((value) => setSeamBelow(Boolean(value)));
     bridge
       .getWindowLocked()
       .then((value) => {
@@ -24,6 +27,7 @@ export function useWindowLock(bridge: ElectronBridge) {
     return () => {
       cancelled = true;
       off();
+      offSeam();
     };
   }, [applyLocked, bridge]);
 
@@ -36,5 +40,5 @@ export function useWindowLock(bridge: ElectronBridge) {
       .catch(() => applyLocked(!next));
   }, [applyLocked, bridge]);
 
-  return { locked, toggle };
+  return { locked, toggle, seamBelow };
 }

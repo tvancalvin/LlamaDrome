@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('winamp', {
   initialAuth: config.auth ?? null,
   initialInfo: config.info ?? null,
   windowLocked: Boolean(config.locked),
+  windowSeamBelow: config.seamBelow !== false,
   connect: (input) => ipcRenderer.invoke('nd:connect', input),
   restore: () => ipcRenderer.invoke('nd:restore'),
   disconnect: () => ipcRenderer.invoke('nd:disconnect'),
@@ -25,6 +26,7 @@ contextBridge.exposeInMainWorld('winamp', {
   getWindowLocked: () => ipcRenderer.invoke('winamp:get-window-lock'),
   setWindowLocked: (locked) => ipcRenderer.invoke('winamp:set-window-lock', Boolean(locked)),
   onWindowLockChange: (callback) => subscribe('winamp:window-lock', (locked) => callback(Boolean(locked))),
+  onWindowLockSeamChange: (callback) => subscribe('winamp:window-lock-seam', (below) => callback(below !== false)),
   onMaximizeChange: (callback) => subscribe('winamp:maximized', (maximized) => callback(Boolean(maximized))),
   onAuthChanged: (callback) =>
     subscribe('winamp:auth-changed', (payload) =>

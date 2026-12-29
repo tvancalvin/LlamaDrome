@@ -6,7 +6,7 @@ import { EqualizerWindow } from '../components/EqualizerWindow';
 
 export function EqualizerApp({ bridge }: { bridge: ElectronBridge }) {
   const player = useRemotePlayer(bridge);
-  const { locked: windowLocked, toggle: toggleWindowLock } = useWindowLock(bridge);
+  const { locked: windowLocked, toggle: toggleWindowLock, seamBelow: windowSeamBelow } = useWindowLock(bridge);
   useForwardedShortcuts(bridge, player, true);
 
   return (
@@ -14,6 +14,7 @@ export function EqualizerApp({ bridge }: { bridge: ElectronBridge }) {
       <EqualizerWindow
         player={player}
         windowLocked={windowLocked}
+        windowSeamBelow={windowSeamBelow}
         onToggleWindowLock={toggleWindowLock}
       />
     </div>

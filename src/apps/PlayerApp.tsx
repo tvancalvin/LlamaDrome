@@ -17,7 +17,7 @@ import { ToastBanner } from '../components/ToastBanner';
 export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   const { auth, setAuth, serverInfo, setServerInfo, booting, client } = useAuthSession(bridge);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { locked: windowLocked, toggle: toggleWindowLock } = useWindowLock(bridge);
+  const { locked: windowLocked, toggle: toggleWindowLock, seamBelow: windowSeamBelow } = useWindowLock(bridge);
   const { toast, showToast } = useToast();
   const fallbackBusyRef = useRef(false);
 
@@ -301,6 +301,7 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
           <PlayerWindow
             player={player}
             windowLocked={windowLocked}
+            windowSeamBelow={windowSeamBelow}
             onToggleWindowLock={toggleWindowLock}
             onOpenSettings={() => setSettingsOpen(true)}
             onPlayPause={handlePlayPause}

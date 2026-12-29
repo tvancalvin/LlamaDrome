@@ -8,6 +8,7 @@ import { Visualizer } from './Visualizer';
 interface PlayerWindowProps {
   player: PlayerController;
   windowLocked: boolean;
+  windowSeamBelow: boolean;
   onToggleWindowLock: () => void;
   onOpenSettings: () => void;
   onPlayPause: () => void;
@@ -121,6 +122,7 @@ function repeatTitle(repeat: RepeatMode): string {
 export function PlayerWindow({
   player,
   windowLocked,
+  windowSeamBelow,
   onToggleWindowLock,
   onOpenSettings,
   onPlayPause,
@@ -191,7 +193,7 @@ export function PlayerWindow({
   const stereoOn = Boolean(currentSong) && statusTone !== 'error';
 
   return (
-    <section className="window player-window" aria-label="LlamaDrome player">
+    <section className={cn('window player-window', windowLocked && !windowSeamBelow && 'has-seam-top')} aria-label="LlamaDrome player">
       <TitleBar
         icon={<LlamaLogo size={16} />}
         title="LLAMADROME"

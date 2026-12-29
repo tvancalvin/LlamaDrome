@@ -402,6 +402,19 @@ input:focus-visible {
     inset 2px 2px 0 #4a4a70,
     inset -2px -2px 0 #202039;
 }
+/* Locked pair: a dark strip on the top edge of the lower window hides the one-pixel seam shift that fractional display scaling causes. */
+.window.has-seam-top {
+  position: relative;
+}
+.window.has-seam-top::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: #050508;
+  pointer-events: none;
+  z-index: 1;
+}
 .player-compact-app {
   background: #12121e;
 }

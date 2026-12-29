@@ -137,8 +137,8 @@ let windowStates = {};
  * space for lock moves and saved positions.
  */
 const fixedWindow = {
-  player: { requested: null, actual: null, calibrated: null, fitting: false, fitToken: 0 },
-  equalizer: { requested: null, actual: null, calibrated: null, fitting: false, fitToken: 0 },
+  player: { requested: null, actual: null, calibrated: null, offset: null, fitting: false, fitToken: 0 },
+  equalizer: { requested: null, actual: null, calibrated: null, offset: null, fitting: false, fitToken: 0 },
 };
 const lockIgnoreUntil = { player: 0, equalizer: 0 };
 let fixedWidthRequest = null;
@@ -769,6 +769,7 @@ function registerIpc() {
       auth: publicAuth(currentAuth),
       info: currentServerInfo,
       locked: windowLocked(),
+      seamBelow: equalizerBelowPlayer(),
     };
   });
 
@@ -1044,6 +1045,7 @@ function resetFixedWindow(role) {
   if (!state) return;
   state.requested = null;
   state.actual = null;
+  state.offset = null;
   state.fitting = false;
   state.fitToken += 1;
   lockIgnoreUntil[role] = 0;
@@ -1071,6 +1073,9 @@ async function waitForStableFixedBounds(token, win, state) {
 
 function finishFixedWindowFit(role, win, state, settled) {
   state.actual = settled;
+  if (state.requested) {
+    state.offset = { x: state.requested.x - settled.x, y: state.requested.y - settled.y };
+  }
   state.fitting = false;
   if (!win.isDestroyed()) {
     lockIgnoreUntil[role] = Date.now() + 250;
@@ -1163,6 +1168,7 @@ function prepareFixedWindowOnShow(role) {
     const position = equalizerSnapPosition(size);
     if (position) {
       state.requested = { x: position.x, y: position.y, width: size.width, height: size.height };
+      sendWindowLockSeam();
     }
   }
   if (!state.requested) {
@@ -1192,7 +1198,10 @@ function handleFixedWindowMove(role, win) {
   const dx = actual.x - previous.x;
   const dy = actual.y - previous.y;
   if (dx === 0 && dy === 0) return;
-  state.requested = { ...state.requested, x: state.requested.x + dx, y: state.requested.y + dy };
+  /* Recompute the request from the real position so small rounding errors cannot add up during a long drag. */
+  state.requested = state.offset
+    ? { ...state.requested, x: actual.x + state.offset.x, y: actual.y + state.offset.y }
+    : { ...state.requested, x: state.requested.x + dx, y: state.requested.y + dy };
   if (windowLocked()) moveLockedPartner(role, dx, dy);
 }
 
@@ -1233,20 +1242,25 @@ function alignLockedPair() {
   if (state.fitting || fixedWindow.player.fitting) return;
   const playerBounds = mainWindow.getBounds();
   const eqBounds = eq.getBounds();
-  const playerRequestedY = fixedWindow.player.requested ? fixedWindow.player.requested.y : playerBounds.y;
-  const placedBelow = state.requested.y >= playerRequestedY;
-  const targetX = playerBounds.x;
-  const targetY = placedBelow ? playerBounds.y + playerBounds.height : playerBounds.y - eqBounds.height;
-  const errorX = eqBounds.x - targetX;
-  const errorY = eqBounds.y - targetY;
-  if (errorX === 0 && errorY === 0) return;
+  const playerState = fixedWindow.player;
+  const playerRequest = playerState.requested ?? { x: playerBounds.x, y: playerBounds.y };
+  const placedBelow = state.requested.y >= playerRequest.y;
+  /*
+   * Align with the fixed logical height, not win.getBounds().height: with
+   * fractional scaling the reported height toggles by one pixel as the window
+   * moves, which used to shrink the gap and leave the windows overlapped.
+   */
   const dims = fixedDims('equalizer');
   const requested = {
-    x: Math.round(state.requested.x - errorX),
-    y: Math.round(state.requested.y - errorY),
+    x: Math.round(playerRequest.x),
+    y: Math.round(
+      placedBelow ? playerRequest.y + FIXED_WINDOW_SIZES.player.height : playerRequest.y - FIXED_WINDOW_SIZES.equalizer.height,
+    ),
     width: dims.width,
     height: dims.height,
   };
+  const offset = state.offset ?? { x: state.requested.x - eqBounds.x, y: state.requested.y - eqBounds.y };
+  if (eqBounds.x === requested.x - offset.x && eqBounds.y === requested.y - offset.y) return;
   state.requested = requested;
   lockIgnoreUntil.equalizer = Date.now() + 250;
   eq.setBounds(requested);
@@ -1265,6 +1279,34 @@ function equalizerSnapPosition(eqBounds) {
     else y = Math.max(area.y, area.y + area.height - eqBounds.height);
   }
   return { x, y };
+}
+
+function equalizerBelowPlayer() {
+  const eqState = fixedWindow.equalizer;
+  const playerState = fixedWindow.player;
+  const eqY =
+    eqState && eqState.requested
+      ? eqState.requested.y
+      : auxWindows.equalizer && !auxWindows.equalizer.isDestroyed()
+        ? auxWindows.equalizer.getBounds().y
+        : null;
+  const playerY =
+    playerState && playerState.requested
+      ? playerState.requested.y
+      : mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow.getBounds().y
+        : null;
+  if (eqY === null || playerY === null) return true;
+  return eqY >= playerY;
+}
+
+function sendWindowLockSeam() {
+  if (!windowLocked()) return;
+  const seamBelow = equalizerBelowPlayer();
+  for (const role of LOCKABLE_ROLES) {
+    const win = lockableWindow(role);
+    if (win && !win.isDestroyed()) win.webContents.send('winamp:window-lock-seam', seamBelow);
+  }
 }
 
 function snapEqualizerToPlayer() {
@@ -1296,6 +1338,7 @@ function setWindowLocked(locked) {
     const win = lockableWindow(role);
     if (win && !win.isDestroyed()) win.webContents.send('winamp:window-lock', next);
   }
+  if (next) sendWindowLockSeam();
 }
 
 function clampSavedBounds(saved, fallback, minWidth, minHeight) {

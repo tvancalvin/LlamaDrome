@@ -13,6 +13,7 @@ import { LlamaLogo, RetroSlider, TitleBar, WindowLockButton } from './controls';
 interface EqualizerWindowProps {
   player: PlayerControls;
   windowLocked: boolean;
+  windowSeamBelow: boolean;
   onToggleWindowLock: () => void;
 }
 
@@ -29,11 +30,11 @@ function formatDbShort(value: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}`;
 }
 
-export function EqualizerWindow({ player, windowLocked, onToggleWindowLock }: EqualizerWindowProps) {
+export function EqualizerWindow({ player, windowLocked, windowSeamBelow, onToggleWindowLock }: EqualizerWindowProps) {
   const { eqEnabled, eqGains, preamp, preset } = player;
 
   return (
-    <section className={cn('window eq-window', !eqEnabled && 'eq-bypassed')} aria-label="Graphic equalizer">
+    <section className={cn('window eq-window', !eqEnabled && 'eq-bypassed', windowLocked && windowSeamBelow && 'has-seam-top')} aria-label="Graphic equalizer">
       <TitleBar
         icon={<LlamaLogo size={18} />}
         title="LLAMADROME EQUALIZER"
