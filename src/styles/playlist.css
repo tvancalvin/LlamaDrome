@@ -278,6 +278,19 @@
   font-size: 8.5px;
   letter-spacing: 0.03em;
 }
+.pl-actions .pl-autoscroll-btn.is-on {
+  color: #0a1c0e;
+  background: linear-gradient(180deg, #c9ffd2 0%, #7df28a 45%, #3db958 100%);
+  border-top-color: #f2fff4;
+  border-left-color: #dcffe2;
+  border-right-color: #1d5e2e;
+  border-bottom-color: #124020;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 7px rgba(57, 255, 100, 0.32),
+    1px 1px 0 #0b0b15;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
 .pl-bottom-center {
   display: flex;
   flex-direction: column;
@@ -376,5 +389,8 @@
   }
   .pl-actions .btn {
     padding: 5px 6px 4px;
+  }
+  .pl-autoscroll-label {
+    display: none;
   }
 }

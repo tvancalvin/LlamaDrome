@@ -4,3 +4,5 @@ release/
 *.log
 *.tsbuildinfo
 .DS_Store
+dancer-review/
+__pycache__/

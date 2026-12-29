@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { ListMusic, Pause, Play, Plus, Shuffle, SkipBack, SkipForward, Square, Trash2, X } from 'lucide-react';
+import { ListMusic, LocateFixed, Pause, Play, Plus, Shuffle, SkipBack, SkipForward, Square, Trash2, X } from 'lucide-react';
 import type { PlayerControls } from '../../hooks/usePlayer';
 import { cn, formatCount, formatTime, pad2 } from '../../lib/format';
 
@@ -10,12 +10,43 @@ interface PlaylistViewProps {
   onToast: (message: string, tone?: 'info' | 'error' | 'success') => void;
 }
 
+const AUTOSCROLL_KEY = 'winamp.playlist.autoscroll.v1';
+
+function loadAutoScroll(): boolean {
+  try {
+    return window.localStorage.getItem(AUTOSCROLL_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function revealRow(scroller: HTMLDivElement, row: HTMLDivElement, smooth: boolean) {
+  const scrollerRect = scroller.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  const fullyVisible = rowRect.top >= scrollerRect.top && rowRect.bottom <= scrollerRect.bottom;
+  if (fullyVisible) return;
+  const centeredTop =
+    scroller.scrollTop +
+    (rowRect.top - scrollerRect.top) -
+    (scroller.clientHeight - rowRect.height) / 2;
+  const reduceMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scroller.scrollTo({
+    top: Math.max(0, centeredTop),
+    behavior: smooth && !reduceMotion ? 'smooth' : 'auto',
+  });
+}
+
 export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewProps) {
   const { queue, index, isPlaying, currentTime } = player;
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmClear, setConfirmClear] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(loadAutoScroll);
   const anchorRef = useRef<number | null>(null);
   const clearTimerRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   useEffect(() => {
     setSelected(new Set());
@@ -28,6 +59,37 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
       if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!autoScroll) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let frame = 0;
+    const reveal = (smooth: boolean) => {
+      const row = rowRefs.current[index];
+      if (row && index >= 0 && index < queue.length) revealRow(scroller, row, smooth);
+    };
+    reveal(true);
+    const onResize = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => reveal(false));
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [autoScroll, index, queue]);
+
+  const toggleAutoScroll = () => {
+    const next = !autoScroll;
+    setAutoScroll(next);
+    try {
+      window.localStorage.setItem(AUTOSCROLL_KEY, next ? '1' : '0');
+    } catch {
+      /* saved setting is optional */
+    }
+  };
 
   const handleRowClick = (rowIndex: number, event: MouseEvent<HTMLDivElement>) => {
     if (event.shiftKey && anchorRef.current !== null) {
@@ -105,7 +167,7 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
 
   return (
     <div className="playlist-view">
-      <div className="playlist-scroll">
+      <div className="playlist-scroll" ref={scrollRef}>
         <div className="pl-rows" role="listbox" aria-label="Playlist" aria-multiselectable="true">
           {queue.map((song, rowIndex) => {
             const isCurrent = rowIndex === index;
@@ -113,6 +175,9 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
             return (
               <div
                 key={`${song.id}-${rowIndex}`}
+                ref={(element) => {
+                  rowRefs.current[rowIndex] = element;
+                }}
                 className={cn('pl-row', isCurrent && 'is-current', isSelected && 'is-selected', isCurrent && isPlaying && 'is-playing')}
                 role="option"
                 aria-selected={isSelected}
@@ -210,6 +275,21 @@ export function PlaylistView({ player, onBrowseLibrary, onToast }: PlaylistViewP
             title="Clear the whole playlist"
           >
             <X size={13} aria-hidden="true" /> {confirmClear ? 'CONFIRM' : 'CLEAR'}
+          </button>
+          <button
+            type="button"
+            className={cn('btn small pl-btn pl-autoscroll-btn', autoScroll && 'is-on')}
+            onClick={toggleAutoScroll}
+            aria-pressed={autoScroll}
+            aria-label="Auto-scroll to the playing track"
+            title={
+              autoScroll
+                ? 'Auto-scroll is on: the playing track stays in view. Click to turn off.'
+                : 'Auto-scroll is off. Click to keep the playing track in view.'
+            }
+          >
+            <LocateFixed size={13} aria-hidden="true" />
+            <span className="pl-autoscroll-label">AUTOSCROLL</span>
           </button>
         </div>
 

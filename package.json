@@ -2,7 +2,7 @@
   "name": "llamadrome",
   "productName": "LlamaDrome",
   "desktopName": "llamadrome.desktop",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "A classic desktop music player for Navidrome with a Player, hideable Equalizer panel, Library, Playlist, and Visualizer windows.",
   "author": "tvsn",
@@ -17,6 +17,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
+    "clips:list": "python3 scripts/preprocess_dancer_clips.py --list",
+    "clips:preprocess": "python3 scripts/preprocess_dancer_clips.py",
     "pack": "tsc --noEmit && vite build && electron-builder --linux dir --x64 --publish never",
     "dist": "tsc --noEmit && vite build && electron-builder --linux AppImage --x64 --publish never"
   },

@@ -1,0 +1,40 @@
+{
+  "sourceDir": "~/clips",
+  "outputDir": "src/generated/dancer",
+  "reviewDir": "dancer-review",
+  "fps": 25,
+  "threshold": 128,
+  "minComponentArea": 12,
+  "potrace": {
+    "turdsize": 4,
+    "alphamax": 1.0,
+    "opttolerance": 0.2
+  },
+  "contactSheet": {
+    "columns": 10,
+    "rows": 10,
+    "tileWidth": 200
+  },
+  "clips": {
+    "Silhouette_woman_dancing_205d6b8e": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "Woman_dancing_silhouette_05f5a12b": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "Woman_dancing_silhouette_3ebbf411": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "Woman_dancing_silhouette_d0459b12": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    }
+  }
+}

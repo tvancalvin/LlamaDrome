@@ -6,7 +6,7 @@ import { clamp } from './format';
 export const VIS_BAND_COUNT = SPECTRUM_BAR_COUNT;
 export const VIS_WAVE_POINTS = 128;
 
-export type VisualizerMode = 'spectrum' | 'oscilloscope' | 'vu' | 'plasma' | 'tunnel' | 'milk';
+export type VisualizerMode = 'spectrum' | 'oscilloscope' | 'vu' | 'plasma' | 'tunnel' | 'milk' | 'dancer';
 export type VisualizerKind = '2d' | 'webgl';
 
 export interface VisualizerModeInfo {
@@ -25,6 +25,7 @@ export const VISUALIZER_MODES: VisualizerModeInfo[] = [
   { id: 'plasma', label: 'PLASMA', name: 'Plasma Flow', kind: 'webgl' },
   { id: 'tunnel', label: 'TUNNEL', name: 'Hypnotic Tunnel', kind: 'webgl' },
   { id: 'milk', label: 'MILK', name: 'Milk Warp', kind: 'webgl' },
+  { id: 'dancer', label: 'DANCER', name: 'Dancer Silhouette', kind: '2d' },
 ];
 
 export const EMPTY_VISUALIZER_FRAME: VisualizerFrame = {
@@ -44,6 +45,8 @@ export interface VisualizerDynamics {
   energy: number;
   /** 1 at a detected beat, then fades to 0. */
   beat: number;
+  /** Increases by one at each detected beat. */
+  beatCount: number;
 }
 
 export interface VisualizerRenderer {
@@ -52,8 +55,32 @@ export interface VisualizerRenderer {
 }
 
 /*
- * Turn 30 fps band frames into smooth 60 fps envelopes and detect bass beats.
- * The renderers read these values, so all modes react to the same audio state.
+ * Beats come from rising energy in the low and middle bands, where kicks and
+ * snares sit. The top bands are left out so hi-hats do not drive every pulse.
+ * Onset strength is scaled to a 30 fps frame step. A candidate must also fall
+ * back on the next frame, so slow pad swells that climb over several frames do
+ * not count. Low-band support and a short gap reject speech-like bursts.
+ */
+const ONSET_BAND_COUNT = 16;
+const ONSET_LOW_BAND_COUNT = 4;
+const ONSET_NOMINAL_FRAME_MS = 1000 / 30;
+const ONSET_MIN_FRAME_MS = 8;
+const ONSET_MAX_FRAME_MS = 100;
+const ONSET_FLOOR = 0.02;
+const ONSET_LOW_FLOOR = 0.02;
+const ONSET_AVERAGE_MULTIPLIER = 1.2;
+const ONSET_AVERAGE_RATE = 0.08;
+const ONSET_MARGIN = 0.012;
+const ONSET_RISE_RATIO = 1.15;
+const ONSET_FALL_RATIO = 1;
+const ONSET_PEAK_MARGIN = 0.001;
+const ONSET_MIN_ENERGY = 0.08;
+const BEAT_MIN_GAP_MS = 200;
+
+/*
+ * Turn 30 fps band frames into smooth 60 fps envelopes and detect beats.
+ * A beat is a rise above the recent average, so loud and dense music still
+ * pulses on each kick or snare. All modes react to the same audio state.
  */
 export class VisualizerDynamicsState implements VisualizerDynamics {
   bass = 0;
@@ -61,13 +88,18 @@ export class VisualizerDynamicsState implements VisualizerDynamics {
   treble = 0;
   energy = 0;
   beat = 0;
+  beatCount = 0;
   private active = false;
 
   private targetBass = 0;
   private targetMid = 0;
   private targetTreble = 0;
   private targetEnergy = 0;
-  private bassSlow = 0;
+  private previousBands: number[] | null = null;
+  private previousFrameAt: number | null = null;
+  private previousFlux = 0;
+  private pendingOnset: { flux: number; previousFlux: number } | null = null;
+  private onsetAverage = 0;
   private lastBeatAt = -1000;
 
   push(frame: VisualizerFrame, now: number) {
@@ -87,22 +119,76 @@ export class VisualizerDynamicsState implements VisualizerDynamics {
       return count ? sum / count : 0;
     };
 
-    const bassRaw = this.active ? mean(0, 3) : 0;
-    this.targetBass = bassRaw;
+    this.targetBass = this.active ? mean(0, 3) : 0;
     this.targetMid = this.active ? mean(6, 12) : 0;
     this.targetTreble = this.active ? mean(16, 23) : 0;
     this.targetEnergy = this.active ? mean(0, 23) : 0;
 
-    if (
-      this.active &&
-      bassRaw > 0.3 &&
-      bassRaw > this.bassSlow * 1.2 + 0.015 &&
-      now - this.lastBeatAt > 200
-    ) {
-      this.beat = 1;
-      this.lastBeatAt = now;
+    if (!this.active) {
+      this.previousBands = null;
+      this.previousFrameAt = null;
+      this.previousFlux = 0;
+      this.pendingOnset = null;
+      this.onsetAverage = 0;
+      return;
     }
-    this.bassSlow += (bassRaw - this.bassSlow) * 0.055;
+
+    const previous = this.previousBands;
+    const previousAt = this.previousFrameAt;
+    if (previous && previousAt !== null) {
+      const elapsedMs = now - previousAt;
+      if (elapsedMs > ONSET_MAX_FRAME_MS) {
+        this.previousFlux = 0;
+        this.pendingOnset = null;
+        this.onsetAverage = 0;
+      } else {
+        const frameMs = Math.max(ONSET_MIN_FRAME_MS, elapsedMs);
+        const scale = ONSET_NOMINAL_FRAME_MS / frameMs;
+        let rise = 0;
+        let lowRise = 0;
+        for (let i = 0; i < ONSET_BAND_COUNT; i += 1) {
+          const change = band(i) - previous[i];
+          if (change > 0) {
+            rise += change;
+            if (i < ONSET_LOW_BAND_COUNT) lowRise += change;
+          }
+        }
+        const flux = (rise / ONSET_BAND_COUNT) * scale;
+        const lowFlux = (lowRise / ONSET_LOW_BAND_COUNT) * scale;
+
+        const pending = this.pendingOnset;
+        this.pendingOnset = null;
+        if (
+          pending &&
+          pending.flux > flux * ONSET_FALL_RATIO + ONSET_PEAK_MARGIN &&
+          pending.flux > pending.previousFlux * ONSET_RISE_RATIO + ONSET_PEAK_MARGIN
+        ) {
+          this.beat = 1;
+          this.beatCount += 1;
+          this.lastBeatAt = now;
+        }
+
+        const threshold = Math.max(
+          ONSET_FLOOR,
+          this.onsetAverage * ONSET_AVERAGE_MULTIPLIER + ONSET_MARGIN,
+        );
+        if (
+          flux > threshold &&
+          lowFlux > ONSET_LOW_FLOOR &&
+          this.targetEnergy > ONSET_MIN_ENERGY &&
+          now - this.lastBeatAt > BEAT_MIN_GAP_MS
+        ) {
+          this.pendingOnset = { flux, previousFlux: this.previousFlux };
+        }
+        this.previousFlux = flux;
+        this.onsetAverage += (flux - this.onsetAverage) * ONSET_AVERAGE_RATE;
+      }
+    }
+
+    if (!previous) this.previousBands = new Array<number>(ONSET_BAND_COUNT);
+    const nextBands = this.previousBands as number[];
+    for (let i = 0; i < ONSET_BAND_COUNT; i += 1) nextBands[i] = band(i);
+    this.previousFrameAt = now;
   }
 
   tick(dt: number) {

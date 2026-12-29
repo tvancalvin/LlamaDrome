@@ -26,8 +26,8 @@ These screenshots use a demo library and a local demo server. They show the Play
 - Internet Radio in the Library lists the radio stations from Navidrome and plays them through the local bridge.
 - The queue and current playback position are saved on this computer and restored paused after a restart.
 - 10-band graphic equalizer with a gain slider, 16 presets, and an enable toggle. Use the **EQ** button on the Player to show the Equalizer below the Player or hide it and shrink the window.
-- Playlist window with queue controls and track playback. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
-- Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. It has its own resizable window.
+- Playlist window with queue controls, track playback, and an **AUTOSCROLL** toggle that keeps the playing track in view. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
+- Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, Dancer silhouette mode, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. Dancer mode plays the bundled clips with colored trails. With no music, Dancer loops only `Silhouette_woman_dancing_205d6b8e` forward and back. With music, clip changes land on beats when a beat is detected, and otherwise change at the loop end. The glow and trail colors follow the low, middle, and high bands. It zooms a little on low bass notes, with less zoom in small windows. It has its own resizable window and stays windowed.
 - Four windows that remember their position. The Library, Playlist, and Visualizer remember their size. The Player has a fixed width and grows to show the Equalizer panel.
 - The Player and Equalizer are one window. The **EQ** button shows or hides the Equalizer with a short slide, and the app saves whether the Equalizer was open.
 - Saved login using a salted Subsonic token. The password is never stored, and the token uses the operating system's secure storage when available.
@@ -57,6 +57,45 @@ Other scripts:
 | `bun run start` | Starts Electron with the built renderer. |
 | `bun run pack` | Builds an unpacked Linux app in `release/`. |
 | `bun run dist` | Builds the Linux AppImage in `release/`. |
+| `bun run clips:list` | Lists the dancer video clips and their metadata. |
+| `bun run clips:preprocess` | Turns dancer clips into compact vector JSON and review sheets. |
+
+## Dancer clip preprocessing
+
+The Dancer visualizer mode uses original clips of black dancer silhouettes on a white background. The preprocessing tool prepares those clips. It reads clips from `~/clips` by default. The source clips are never changed. It writes compact vector JSON to `src/generated/dancer/` and review sheets to `dancer-review/`. The app bundles every JSON file in `src/generated/dancer/` and cycles through the clips when music plays. When no music is playing, Dancer shows only `Silhouette_woman_dancing_205d6b8e` and loops it forward and back. With music, a clip changes on the next beat near the end of its loop. If no recent beat was detected, it changes at the loop end. After a recent beat, it waits at most 0.9 seconds for the next beat. Rebuild the app or restart the dev server after you add or replace clips.
+
+You need `ffmpeg`, `ffprobe`, `potrace`, ImageMagick (`magick` or `convert`), and Python 3 with Pillow and NumPy. On Fedora, install them with:
+
+```bash
+sudo dnf install ffmpeg potrace ImageMagick python3-pillow python3-numpy
+```
+
+If `ffmpeg` is not in your Fedora repos, install it from RPM Fusion. `ffmpeg-free` works only for video formats it can decode.
+
+List the clips and check their metadata:
+
+```bash
+bun run clips:list
+```
+
+Process one clip, or all clips:
+
+```bash
+bun run clips:preprocess -- --clip Woman_dancing_silhouette_05f5a12b
+bun run clips:preprocess
+```
+
+The tool samples frames at 25 fps. It thresholds each frame, removes small dark specks, traces each frame with `potrace`, and writes the JSON. For an excluded frame, it holds the nearest good frame (the previous one, or the next one if frame 0 is excluded). All clips use the full source frame as a fixed view box, so position and scale stay the same between frames and clips.
+
+Each JSON clip file has `frames` (SVG path strings), `viewBox`, `pathTransform`, `pingPong`, `baseBpm`, and `excludedFrames`. `pathTransform` maps the path coordinates into the view box.
+
+Edit `dancer.config.json` to change `threshold`, `minComponentArea`, or per-clip options. Clip keys are file names without their extension:
+
+- `excludeFrames`: zero-based frame numbers from the clip's 25 fps contact sheet. Excluded frames always appear on the sheets with a red border. The tool holds the nearest good frame in each excluded slot.
+- `pingPong`: play the clip forward and then backward.
+- `baseBpm`: optional clip dance tempo, stored for future tempo sync.
+
+Set `sourceDir` in `dancer.config.json` to use a different clip folder. By default the contact sheet is a 10x10 grid. A 100-frame clip shows every frame. If a clip has more frames than grid cells, the sheet shows an even spread and always adds every excluded frame. Each tile shows its frame number, time, and a red border when excluded. The matching `_silhouette-preview.jpg` renders the actual traced JSON paths with ImageMagick, so you can check the final vector output.
 
 ## Build the AppImage
 
@@ -76,7 +115,7 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
 2. Turn on **Keep me signed in on this computer** to save a salted login token.
 3. Use the **EQ** button on the Player to show or hide the Equalizer below it. The window grows and shrinks to fit. Closing the Player exits LlamaDrome by default. To keep the app in the tray when the Player closes, open the tray menu and turn off **Exit on Player Close**. Use **PL**, **LIB**, and **VIZ** to open the Playlist, Library, and Visualizer windows. Their positions are saved when you move them. Use **Playlists** in the Library to manage Navidrome playlists, **Smart Views** for automatic views and saved rule-based smart playlists, or **Radio** to play Internet Radio stations from Navidrome.
 4. Use **AUTO DJ** and **XFADE** on the Player for hands-free playback. Radio streams show LIVE and cannot be seeked.
-5. In the Visualizer, pick a mode from the bottom bar or press `1`–`6`.
+5. In the Visualizer, pick a mode from the bottom bar or press `1`–`7`. Dancer mode is `7`. With music, clip changes land on beats, and the colors react to the music. With no music, Dancer loops one clip forward and back.
 
 ### Keyboard shortcuts
 
@@ -89,7 +128,7 @@ The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extra
 | `Z` | Previous track |
 | `Left` / `Right` | Seek back or forward 5 seconds |
 | `Up` / `Down` | Change volume by 5% |
-| `1`–`6` (Visualizer) | Pick a visualizer mode |
+| `1`–`7` (Visualizer) | Pick a visualizer mode |
 
 ## How it works
 
