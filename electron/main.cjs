@@ -150,6 +150,7 @@ let windowSaveTimer = null;
 let pendingFocusRole = null;
 let tray = null;
 let hiddenToTray = false;
+let exitOnPlayerClose = true;
 let mprisPlayer = null;
 let mprisCurrentTrackId = '';
 
@@ -928,7 +929,7 @@ function persistWindowStates() {
     windowSaveTimer = null;
   }
   try {
-    const states = { ...windowStates, equalizerOpen: equalizerPanelOpen };
+    const states = { ...windowStates, equalizerOpen: equalizerPanelOpen, exitOnPlayerClose };
     delete states.locked;
     delete states.equalizer;
     for (const role of AUX_ROLES) {
@@ -1451,6 +1452,16 @@ function hideAllToTray() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
 }
 
+function shouldHidePlayerInTray() {
+  return Boolean(tray && desktopMode && currentAuth && !exitOnPlayerClose);
+}
+
+function setExitOnPlayerClose(value) {
+  exitOnPlayerClose = Boolean(value);
+  persistWindowStates();
+  refreshTrayMenu();
+}
+
 function refreshTrayMenu() {
   if (!tray) return;
   try {
@@ -1470,6 +1481,13 @@ function refreshTrayMenu() {
         { label: playing ? 'Pause' : 'Play', click: () => forwardPlayerCommand({ type: 'playPauseOrMix' }) },
         { label: 'Next Track', click: () => forwardPlayerCommand({ type: 'nextOrMix' }) },
         { label: 'Previous Track', click: () => forwardPlayerCommand({ type: 'previous' }) },
+        { type: 'separator' },
+        {
+          label: 'Exit on Player Close',
+          type: 'checkbox',
+          checked: exitOnPlayerClose,
+          click: () => setExitOnPlayerClose(!exitOnPlayerClose),
+        },
       );
     }
     template.push(
@@ -1845,7 +1863,7 @@ function createPlayerWindow() {
   });
   mainWindow.on('close', (event) => {
     if (quitting) return;
-    if (desktopMode && currentAuth && tray) {
+    if (shouldHidePlayerInTray()) {
       event.preventDefault();
       hideAllToTray();
     }
@@ -1875,6 +1893,7 @@ if (!gotSingleInstanceLock) {
     currentAuth = loadAuthFromDisk();
     windowStates = loadWindowStates();
     equalizerPanelOpen = windowStates.equalizerOpen !== false;
+    exitOnPlayerClose = windowStates.exitOnPlayerClose !== false;
     try {
       await startMediaServer();
     } catch (error) {
@@ -1909,7 +1928,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('window-all-closed', () => {
     if (process.platform === 'darwin') return;
-    if (tray && desktopMode && currentAuth && !quitting) return;
+    if (shouldHidePlayerInTray() && !quitting) return;
     app.quit();
   });
 }
