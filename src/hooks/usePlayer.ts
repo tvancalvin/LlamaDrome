@@ -2,6 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EqPresetName, MusicSource, RepeatMode, Song } from '../types';
 import { clamp, shuffleCopy } from '../lib/format';
 import { SPECTRUM_FFT_SIZE } from '../lib/spectrum';
+import {
+  AUTODJ_COUNT,
+  buildAutoDjSeeds,
+  loadRecentSongs,
+  pickAutoDjSongs,
+  rememberPlayedSong,
+  seedWeight,
+} from '../lib/autoDj';
 
 export type { EqPresetName, RepeatMode } from '../types';
 
@@ -616,29 +624,39 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 
   const fetchAutoDjSongs = useCallback(async (song: Song): Promise<Song[]> => {
     const queuedIds = new Set(queueRef.current.map((item) => item.id));
-    let candidates: Song[] = [];
-    try {
-      candidates = await sourceRef.current.getSimilarSongs(song.id, 12);
-    } catch {
-      candidates = [];
-    }
-    let fresh = candidates.filter((item) => item.id && !item.radioStationId && !queuedIds.has(item.id));
-    if (!fresh.length) {
+    const recent = loadRecentSongs();
+    const recentIds = new Set(recent.map((item) => item.id));
+    const seeds = buildAutoDjSeeds(song, recent);
+    const pools = await Promise.all(
+      seeds.map(async (seed, index) => {
+        try {
+          return { weight: seedWeight(index), songs: await sourceRef.current.getSimilarSongs(seed.id, 30) };
+        } catch {
+          return { weight: seedWeight(index), songs: [] as Song[] };
+        }
+      }),
+    );
+    const base = { current: song, recent, excludedIds: queuedIds, recentIds, pools };
+    /* Prefer songs that pass the spacing rules before relaxing them. */
+    let picked = pickAutoDjSongs({ ...base, allowRelax: false });
+    if (picked.length < AUTODJ_COUNT) {
       try {
         const library = await sourceRef.current.getSongs(0, 150);
-        fresh = shuffleCopy(library.filter((item) => item.id && !item.radioStationId && !queuedIds.has(item.id)));
+        picked = pickAutoDjSongs({ ...base, library });
       } catch {
-        fresh = [];
+        /* library fallback is optional */
       }
     }
-    const seen = new Set<string>();
-    return fresh
-      .filter((item) => {
-        if (seen.has(item.id)) return false;
-        seen.add(item.id);
-        return true;
-      })
-      .slice(0, 10);
+    /* If every song was played recently, relax the recent filter. */
+    if (!picked.length && [...recentIds].some((id) => !queuedIds.has(id))) {
+      picked = pickAutoDjSongs({
+        ...base,
+        recent: [],
+        recentIds: new Set(),
+        artistSpacing: 0,
+      });
+    }
+    return picked.slice(0, AUTODJ_COUNT);
   }, []);
 
   const prepareStandby = useCallback(
@@ -702,7 +720,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       setDuration(nextSong.duration > 0 ? nextSong.duration : 0);
       scrobbledRef.current = false;
       persistQueue(0);
-      if (!nextSong.radioStationId) sourceRef.current.scrobble(nextSong, false);
+      if (!nextSong.radioStationId) {
+        rememberPlayedSong(nextSong);
+        sourceRef.current.scrobble(nextSong, false);
+      }
       updateMediaSession(nextSong);
 
       const handlePlayError = (playError: unknown) => {
@@ -915,7 +936,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         setError('Could not start playback.');
       }
 
-      if (!song.radioStationId) source.scrobble(song, false);
+      if (!song.radioStationId) {
+        rememberPlayedSong(song);
+        source.scrobble(song, false);
+      }
       updateMediaSession(song);
     },
     [applyGraph, clearFadeTimer, ensureGraph, persistQueue, setDeckGain, source, updateMediaSession],
