@@ -35,6 +35,26 @@
       "excludeFrames": [],
       "pingPong": true,
       "baseBpm": null
+    },
+    "Woman_dancing_against_white_back…_11aa70f5": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "Woman_dancing_against_white_back…_7dcb4137": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "Woman_dancing_in_silhouette_d3fecab9": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
+    },
+    "idle": {
+      "excludeFrames": [],
+      "pingPong": true,
+      "baseBpm": null
     }
   }
 }

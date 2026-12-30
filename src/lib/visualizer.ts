@@ -28,6 +28,23 @@ export const VISUALIZER_MODES: VisualizerModeInfo[] = [
   { id: 'dancer', label: 'TRANCER', name: 'Trancer', kind: '2d' },
 ];
 
+export const VISUALIZER_MODE_STORAGE_KEY = 'winamp.visualizer.mode.v1';
+
+/* Map a number key (1-9) to a visualizer mode, or null for other keys. */
+export function visualizerModeForKeyCode(code: string): VisualizerMode | null {
+  const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  if (!match) return null;
+  return VISUALIZER_MODES[Number(match[1]) - 1]?.id ?? null;
+}
+
+export function storeVisualizerMode(mode: VisualizerMode): void {
+  try {
+    window.localStorage.setItem(VISUALIZER_MODE_STORAGE_KEY, mode);
+  } catch {
+    /* saved mode is optional */
+  }
+}
+
 export const EMPTY_VISUALIZER_FRAME: VisualizerFrame = {
   bands: new Array<number>(VIS_BAND_COUNT).fill(0),
   wave: new Array<number>(VIS_WAVE_POINTS).fill(0),

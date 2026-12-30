@@ -6,6 +6,9 @@ import { cn, formatTime } from '../lib/format';
 import {
   EMPTY_VISUALIZER_FRAME,
   VISUALIZER_MODES,
+  VISUALIZER_MODE_STORAGE_KEY,
+  storeVisualizerMode,
+  visualizerModeForKeyCode,
   type VisualizerMode,
 } from '../lib/visualizer';
 import { LlamaLogo, TitleBar } from './controls';
@@ -17,11 +20,9 @@ interface VisualizerWindowProps {
   player: PlayerControls;
 }
 
-const MODE_STORAGE_KEY = 'winamp.visualizer.mode.v1';
-
 function loadVisualizerMode(): VisualizerMode {
   try {
-    const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
+    const stored = window.localStorage.getItem(VISUALIZER_MODE_STORAGE_KEY);
     /* The old PEAK mode became the analog VU meter. */
     const normalized = stored === 'peak' ? 'vu' : stored;
     if (normalized && VISUALIZER_MODES.some((item) => item.id === normalized)) {
@@ -40,12 +41,21 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
   const modeInfo = VISUALIZER_MODES.find((item) => item.id === mode) ?? VISUALIZER_MODES[0];
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(MODE_STORAGE_KEY, mode);
-    } catch {
-      /* saved mode is optional */
-    }
+    storeVisualizerMode(mode);
   }, [mode]);
+
+  /* The Player window can change the mode by writing the saved mode. */
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== VISUALIZER_MODE_STORAGE_KEY) return;
+      const next = event.newValue;
+      if (next && VISUALIZER_MODES.some((item) => item.id === next)) {
+        setMode(next as VisualizerMode);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(
     () =>
@@ -63,13 +73,10 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
 
-      const match = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
-      if (match) {
-        const next = VISUALIZER_MODES[Number(match[1]) - 1];
-        if (next) {
-          event.preventDefault();
-          setMode(next.id);
-        }
+      const next = visualizerModeForKeyCode(event.code);
+      if (next) {
+        event.preventDefault();
+        setMode(next);
       }
     };
     window.addEventListener('keydown', onKeyDown);

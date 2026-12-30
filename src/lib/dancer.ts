@@ -42,7 +42,7 @@ export interface DancerFrameSample {
 }
 
 /* With no music, Trancer shows only this clip and loops it forward and back. */
-export const DANCER_IDLE_CLIP_ID = 'Silhouette_woman_dancing_205d6b8e';
+export const DANCER_IDLE_CLIP_ID = 'idle';
 
 const clipModules = import.meta.glob('../generated/dancer/*.json', {
   eager: true,
@@ -124,6 +124,22 @@ const BEAT_HOLD_SECONDS = 0.9;
 /* With no beat for this long, active audio switches at the loop end without a pause. */
 const RECENT_BEAT_SECONDS = 1.2;
 
+/* Tempo tracking: use beat intervals inside this range (240 to 40 BPM). */
+const BEAT_PERIOD_MIN = 0.25;
+const BEAT_PERIOD_MAX = 1.5;
+/* Reject beat gaps that do not fit the tempo estimate, beyond this fraction. */
+const BEAT_PERIOD_TOLERANCE = 0.25;
+/* Use the median of this many recent beat gaps to keep the tempo steady. */
+const BEAT_INTERVAL_WINDOW = 7;
+const BEAT_PERIOD_SMOOTHING = 0.35;
+/* Clip speed stays inside this range so the dance never looks rushed or frozen. */
+const TEMPO_SYNC_MIN_RATE = 0.75;
+const TEMPO_SYNC_MAX_RATE = 1.35;
+/* Speed changes ease in over about this long. */
+const TEMPO_RATE_SMOOTHING = 6;
+/* Ignore long render gaps so clip time does not jump. */
+const MAX_STEP_SECONDS = 0.25;
+
 /*
  * Quantize to the clip's own frame step first, then fold for ping-pong. This
  * keeps frame 99 visible for a full frame interval even when drawing at 60 fps.
@@ -140,26 +156,72 @@ export function dancerFrameIndexAt(clip: DancerClip, clipTime: number): number {
   return step % clip.frameCount;
 }
 
+function firstActiveIndex(clips: readonly DancerClip[]): number {
+  const index = clips.findIndex((clip) => clip.id !== DANCER_IDLE_CLIP_ID);
+  return index === -1 ? 0 : index;
+}
+
+function nextActiveIndex(clips: readonly DancerClip[], index: number): number {
+  for (let step = 1; step <= clips.length; step += 1) {
+    const candidate = (index + step) % clips.length;
+    if (clips[candidate].id !== DANCER_IDLE_CLIP_ID) return candidate;
+  }
+  return index;
+}
+
+/*
+ * Play the clip at a speed that fits its loop to a whole number of beats.
+ * The clip is slightly slowed or sped up so its loop end lands on a beat.
+ */
+function tempoSyncRate(clip: DancerClip, beatPeriod: number | null): number {
+  if (beatPeriod === null || !(beatPeriod > 0)) return 1;
+  const beats = Math.max(1, Math.round(clip.cycleSeconds / beatPeriod));
+  const targetCycle = beats * beatPeriod;
+  if (!(targetCycle > 0)) return 1;
+  const rate = clip.cycleSeconds / targetCycle;
+  return Math.min(TEMPO_SYNC_MAX_RATE, Math.max(TEMPO_SYNC_MIN_RATE, rate));
+}
+
 export interface DancerPlaybackState {
   clipIndex: number;
-  clipStart: number | null;
+  /** Clip time at the last draw, before the tempo speed change. */
+  clipTime: number;
+  /** Render time of the last draw. */
+  lastTime: number | null;
   /** Shared beat counter value at the last draw. */
   lastBeatCount: number | null;
   /** Render time of the most recent detected beat, or null if none was seen. */
   lastBeatAt: number | null;
+  /** Smooth beat-to-beat interval estimate, or null when no tempo is known. */
+  beatPeriod: number | null;
+  /** Recent beat gaps that agree with the tempo estimate. */
+  beatIntervals: number[];
+  /** Current clip playback speed, where 1 is normal. */
+  rate: number;
   /** Last playback mode: music loop, idle loop, or none yet. */
   mode: 'active' | 'idle' | null;
 }
 
 export function createDancerPlaybackState(): DancerPlaybackState {
-  return { clipIndex: 0, clipStart: null, lastBeatCount: null, lastBeatAt: null, mode: null };
+  return {
+    clipIndex: -1,
+    clipTime: 0,
+    lastTime: null,
+    lastBeatCount: null,
+    lastBeatAt: null,
+    beatPeriod: null,
+    beatIntervals: [],
+    rate: 1,
+    mode: null,
+  };
 }
 
 /*
- * With no music, loop the idle clip forward and back. With music, play each
- * clip for one full loop. When a beat lands near the loop end, change clips on
- * that beat. Active audio with no recent beat changes at the loop end without a
- * pause. When music starts after an idle loop, start again from the first clip.
+ * With no music, loop the idle clip forward and back at normal speed. With
+ * music, cycle through all other clips and fit each clip's loop to the beat
+ * tempo. When a beat lands near the loop end, change clips on that beat.
+ * Active audio with no recent beat changes at the loop end without a pause.
+ * When music starts after an idle loop, start again from the first clip.
  */
 export function advanceDancerPlayback(
   state: DancerPlaybackState,
@@ -169,10 +231,17 @@ export function advanceDancerPlayback(
   beatCount: number,
 ): DancerFrameSample | null {
   if (clips.length === 0) return null;
-  if (state.clipStart === null || state.clipIndex < 0 || state.clipIndex >= clips.length) {
-    state.clipIndex = 0;
-    state.clipStart = time;
+  if (state.clipIndex < 0 || state.clipIndex >= clips.length) {
+    state.clipIndex = firstActiveIndex(clips);
+    state.clipTime = 0;
+    state.lastTime = time;
+    state.rate = 1;
   }
+  const dt =
+    state.lastTime === null
+      ? 0
+      : Math.min(MAX_STEP_SECONDS, Math.max(0, time - state.lastTime));
+  state.lastTime = time;
   let switched = false;
   let musicSwitch = false;
 
@@ -180,7 +249,37 @@ export function advanceDancerPlayback(
   if (state.lastBeatCount === null) state.lastBeatCount = count;
   const beatOnset = count > state.lastBeatCount;
   state.lastBeatCount = count;
-  if (beatOnset) state.lastBeatAt = time;
+  if (beatOnset) {
+    if (state.lastBeatAt !== null) {
+      const interval = time - state.lastBeatAt;
+      if (interval > BEAT_PERIOD_MAX) {
+        state.beatPeriod = null;
+        state.beatIntervals = [];
+      } else if (interval >= BEAT_PERIOD_MIN) {
+        if (state.beatPeriod === null) {
+          state.beatPeriod = interval;
+          state.beatIntervals = [interval];
+        } else {
+          const ratio = interval / state.beatPeriod;
+          /* A gap near a whole beat updates the tempo; a double or half gap is skipped. */
+          if (
+            ratio >= 1 - BEAT_PERIOD_TOLERANCE &&
+            ratio <= 1 + BEAT_PERIOD_TOLERANCE
+          ) {
+            state.beatIntervals.push(interval);
+            if (state.beatIntervals.length > BEAT_INTERVAL_WINDOW) {
+              state.beatIntervals.shift();
+            }
+            const sorted = [...state.beatIntervals].sort((a, b) => a - b);
+            const median = sorted[Math.floor(sorted.length / 2)];
+            state.beatPeriod +=
+              (median - state.beatPeriod) * BEAT_PERIOD_SMOOTHING;
+          }
+        }
+      }
+    }
+    state.lastBeatAt = time;
+  }
 
   if (!audioActive) {
     const idleIndex = Math.max(
@@ -190,11 +289,15 @@ export function advanceDancerPlayback(
     if (state.mode !== 'idle' || state.clipIndex !== idleIndex) {
       switched = state.clipIndex !== idleIndex;
       state.clipIndex = idleIndex;
-      state.clipStart = time;
+      state.clipTime = 0;
+      state.rate = 1;
+      state.beatPeriod = null;
+      state.beatIntervals = [];
     }
     state.mode = 'idle';
+    state.clipTime += dt;
     const idleClip = clips[state.clipIndex];
-    const idleTime = Math.max(0, time - (state.clipStart ?? time));
+    const idleTime = Math.max(0, state.clipTime);
     return {
       clipIndex: state.clipIndex,
       clip: idleClip,
@@ -206,15 +309,25 @@ export function advanceDancerPlayback(
     };
   }
 
-  if (state.mode === 'idle') {
-    switched = state.clipIndex !== 0;
-    state.clipIndex = 0;
-    state.clipStart = time;
+  if (state.mode === 'idle' || clips[state.clipIndex].id === DANCER_IDLE_CLIP_ID) {
+    const firstIndex = firstActiveIndex(clips);
+    switched = state.clipIndex !== firstIndex;
+    state.clipIndex = firstIndex;
+    state.clipTime = 0;
+    state.rate = tempoSyncRate(clips[firstIndex], state.beatPeriod);
   }
   state.mode = 'active';
+  if (state.lastBeatAt === null || time - state.lastBeatAt > RECENT_BEAT_SECONDS) {
+    state.beatPeriod = null;
+    state.beatIntervals = [];
+  }
 
   let clip = clips[state.clipIndex];
-  let clipTime = Math.max(0, time - (state.clipStart ?? time));
+  const targetRate = tempoSyncRate(clip, state.beatPeriod);
+  state.rate += (targetRate - state.rate) * (1 - Math.exp(-TEMPO_RATE_SMOOTHING * dt));
+  state.clipTime += dt * state.rate;
+
+  let clipTime = Math.max(0, state.clipTime);
   let holdSeconds = 0;
   const atEnd = clipTime >= clip.cycleSeconds;
   const hasRecentBeat =
@@ -226,13 +339,14 @@ export function advanceDancerPlayback(
     atEnd && hasRecentBeat && clipTime - clip.cycleSeconds >= BEAT_HOLD_SECONDS;
 
   if (beatSwitch || beatlessEnd || holdExpired) {
-    const nextIndex = (state.clipIndex + 1) % clips.length;
+    const nextIndex = nextActiveIndex(clips, state.clipIndex);
     switched = nextIndex !== state.clipIndex;
     musicSwitch = switched;
     state.clipIndex = nextIndex;
-    state.clipStart = time;
+    state.clipTime = 0;
     clip = clips[state.clipIndex];
     clipTime = 0;
+    state.rate = tempoSyncRate(clip, state.beatPeriod);
   } else if (atEnd) {
     /* Hold the standing frame until the next beat arrives. */
     holdSeconds = Math.max(0, clipTime - clip.cycleSeconds);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ElectronBridge, PlayerCommand, PublicAuth, ServerInfo } from '../types';
 import { DEFAULT_SERVER_URL, DEFAULT_USERNAME } from '../lib/config';
 import { cn, errorMessage, shuffleCopy } from '../lib/format';
+import { storeVisualizerMode, visualizerModeForKeyCode } from '../lib/visualizer';
 import { useAuthSession } from '../hooks/useAuthSession';
 import { usePlayer } from '../hooks/usePlayer';
 import { usePlayerHost } from '../hooks/usePlayerHost';
@@ -242,6 +243,13 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         return;
       }
       if (event.code.startsWith('Arrow') && target?.closest('[role="slider"]')) return;
+
+      const visualizerMode = visualizerModeForKeyCode(event.code);
+      if (visualizerMode) {
+        event.preventDefault();
+        storeVisualizerMode(visualizerMode);
+        return;
+      }
 
       switch (event.code) {
         case 'KeyZ':

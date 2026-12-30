@@ -28,7 +28,7 @@ These screenshots use a demo library and a local demo server. They show the Play
 - 10-band graphic equalizer with a gain slider, 16 presets, and an enable toggle. Use the **EQ** button on the Player to show the Equalizer below the Player or hide it and shrink the window.
 - ReplayGain volume leveling with Off, Track, and Album modes. Select **LEVEL** on the Equalizer panel. Track mode uses the song's track gain, and Album mode uses the album gain. The app caps a boost with the peak value so loud parts do not clip. Radio streams stay unchanged.
 - Playlist window with queue controls, track playback, and an **AUTOSCROLL** toggle that keeps the playing track in view. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
-- Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, Trancer mode, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. Trancer mode plays the bundled clips with colored trails. With no music, Trancer loops only `Silhouette_woman_dancing_205d6b8e` forward and back. With music, clip changes land on beats when a beat is detected, and otherwise change at the loop end. The glow and trail colors follow the low, middle, and high bands. It zooms strongly on beats and low bass, even when the dancer leaves the frame. The backdrop zooms with the dancer at lower strength, so the floor grid and glow shift with a sense of parallax. Music clip changes use fast alternating zoom-in and zoom-out jump cuts: the zoom pushes before a clip change, drifts slowly if the beat is late, then settles on the new clip. It has its own resizable window and stays windowed.
+- Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, Trancer mode, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. Trancer mode plays the bundled clips with colored trails. With no music, Trancer loops only the `idle` clip forward and back, and never uses it during music. With music, Trancer cycles through the other clips. Each clip's play speed is slightly slowed or sped up so its loop fits a whole number of beats. Clip changes land on beats when a beat is detected, and otherwise change at the loop end. The glow and trail colors follow the low, middle, and high bands. It zooms strongly on beats and low bass, even when the dancer leaves the frame. The backdrop zooms with the dancer at lower strength, so the floor grid and glow shift with a sense of parallax. Music clip changes use fast alternating zoom-in and zoom-out jump cuts: the zoom pushes before a clip change, drifts slowly if the beat is late, then settles on the new clip. It has its own resizable window and stays windowed.
 - Four windows that remember their position. The Library, Playlist, and Visualizer remember their size. The Player has a fixed width and grows to show the Equalizer panel.
 - The Player and Equalizer are one window. The **EQ** button shows or hides the Equalizer with a short slide, and the app saves whether the Equalizer was open.
 - Saved login using a salted Subsonic token. The password is never stored, and the token uses the operating system's secure storage when available.
@@ -66,7 +66,7 @@ Other scripts:
 
 ## Trancer clip preprocessing
 
-The Trancer visualizer mode uses original clips of black dancer silhouettes on a white background. The preprocessing tool prepares those clips. It reads clips from `~/clips` by default. The source clips are never changed. It writes compact vector JSON to `src/generated/dancer/` and review sheets to `dancer-review/`. The app bundles every JSON file in `src/generated/dancer/` and cycles through the clips when music plays. When no music is playing, Trancer shows only `Silhouette_woman_dancing_205d6b8e` and loops it forward and back. With music, a clip changes on the next beat near the end of its loop. If no recent beat was detected, it changes at the loop end. After a recent beat, it waits at most 0.9 seconds for the next beat. Rebuild the app or restart the dev server after you add or replace clips.
+The Trancer visualizer mode uses original clips of black dancer silhouettes on a white background. The preprocessing tool prepares those clips. It reads clips from `~/clips` by default. The source clips are never changed. It writes compact vector JSON to `src/generated/dancer/` and review sheets to `dancer-review/`. The app bundles every JSON file in `src/generated/dancer/` and cycles through the clips when music plays. When no music is playing, Trancer shows only `idle` and loops it forward and back. During music, `idle` is never shown. Each active clip's speed adjusts slightly so its loop matches the detected beat tempo. A clip changes on the next beat near the end of its loop. If no recent beat was detected, it changes at the loop end. After a recent beat, it waits at most 0.9 seconds for the next beat. Rebuild the app or restart the dev server after you add or replace clips.
 
 You need `ffmpeg`, `ffprobe`, `potrace`, ImageMagick (`magick` or `convert`), and Python 3 with Pillow and NumPy. On Fedora, install them with:
 
@@ -97,7 +97,7 @@ Edit `dancer.config.json` to change `threshold`, `minComponentArea`, or per-clip
 
 - `excludeFrames`: zero-based frame numbers from the clip's 25 fps contact sheet. Excluded frames always appear on the sheets with a red border. The tool holds the nearest good frame in each excluded slot.
 - `pingPong`: play the clip forward and then backward.
-- `baseBpm`: optional clip dance tempo, stored for future tempo sync.
+- `baseBpm`: optional clip dance tempo, stored as clip metadata.
 
 Set `sourceDir` in `dancer.config.json` to use a different clip folder. By default the contact sheet is a 10x10 grid. A 100-frame clip shows every frame. If a clip has more frames than grid cells, the sheet shows an even spread and always adds every excluded frame. Each tile shows its frame number, time, and a red border when excluded. The matching `_silhouette-preview.jpg` renders the actual traced JSON paths with ImageMagick, so you can check the final vector output.
 
@@ -173,7 +173,7 @@ The script connects to `kristin@192.168.4.22` by default. Set `UBUNTU_TARGET` to
 | `Z` | Previous track |
 | `Left` / `Right` | Seek back or forward 5 seconds |
 | `Up` / `Down` | Change volume by 5% |
-| `1`–`7` (Visualizer) | Pick a visualizer mode |
+| `1`–`7` (Player or Visualizer) | Pick a visualizer mode |
 
 ## ReplayGain volume leveling
 
