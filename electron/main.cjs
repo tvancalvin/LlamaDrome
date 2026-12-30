@@ -760,7 +760,8 @@ function sanitizeParams(input) {
     if (typeof value === 'string') output[key] = value.slice(0, 1000);
     else if (typeof value === 'number' && Number.isFinite(value)) output[key] = value;
     else if (typeof value === 'boolean') output[key] = value;
-    else if (Array.isArray(value)) output[key] = value.slice(0, 200).map((item) => String(item).slice(0, 200));
+    /* Large playlists send one id or index per song, so keep this limit high. */
+    else if (Array.isArray(value)) output[key] = value.slice(0, 10000).map((item) => String(item).slice(0, 200));
   }
   return output;
 }
