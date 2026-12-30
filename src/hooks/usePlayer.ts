@@ -1328,12 +1328,17 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 
       const tryAutoDjAtEnd = (): boolean => {
         const song = q[cur];
-        if (!auto || !song || song.radioStationId) return false;
+        if (!song || song.radioStationId) return false;
         const s = settingsRef.current;
         if (!s.autoDj || s.repeat !== 'off') return false;
         if (autoDjBusyRef.current) {
           setBuffering(true);
           return true;
+        }
+        /* A manual Next at the last track stops the current song while the mix loads. */
+        if (!auto) {
+          cancelPreload();
+          audio?.pause();
         }
         autoDjBusyRef.current = true;
         const version = queueVersionRef.current;
@@ -1378,8 +1383,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         if (repeat === 'off') {
           pool = all.filter((i) => !playedRef.current.has(i));
           if (!pool.length) {
+            if (tryAutoDjAtEnd()) return;
             if (auto) {
-              if (tryAutoDjAtEnd()) return;
               audio?.pause();
               setIsPlaying(false);
               setBuffering(false);
