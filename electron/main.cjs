@@ -42,6 +42,7 @@ const ALLOWED_ENDPOINTS = new Set([
   'getGenres',
   'getStarred2',
   'search3',
+  'getRandomSongs',
   'getPlaylists',
   'getPlaylist',
   'createPlaylist',

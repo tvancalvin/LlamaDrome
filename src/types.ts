@@ -134,6 +134,7 @@ export interface MusicSource {
   getArtists(): Promise<Artist[]>;
   getArtist(id: string): Promise<ArtistDetail>;
   getSongs(offset: number, limit: number): Promise<Song[]>;
+  getRandomSongs(size?: number): Promise<Song[]>;
   getStarred(): Promise<{ albums: Album[]; artists: Artist[]; songs: Song[] }>;
   getPlaylists(): Promise<Playlist[]>;
   getPlaylist(id: string): Promise<PlaylistDetail>;

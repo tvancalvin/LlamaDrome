@@ -253,6 +253,14 @@ export class NavidromeClient implements MusicSource {
     return asArray<Raw>(body.searchResult3?.song).map(mapSong);
   }
 
+  async getRandomSongs(size = 200): Promise<Song[]> {
+    const body = await this.call<Raw>('getRandomSongs', {
+      size: Math.max(1, Math.min(500, Math.floor(size))),
+    });
+    const raw = body.randomSongs && body.randomSongs.song;
+    return asArray<Raw>(raw).map(mapSong);
+  }
+
   async getStarred(): Promise<{ albums: Album[]; artists: Artist[]; songs: Song[] }> {
     const body = await this.call<Raw>('getStarred2');
     const starred = body.starred2 ?? {};

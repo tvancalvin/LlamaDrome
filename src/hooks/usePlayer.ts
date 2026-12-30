@@ -642,9 +642,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     const base = { current: song, recent, excludedIds: queuedIds, recentIds, pools };
     /* Prefer songs that pass the spacing rules before relaxing them. */
     let picked = pickAutoDjSongs({ ...base, allowRelax: false });
+    let library: Song[] = [];
     if (picked.length < AUTODJ_COUNT) {
       try {
-        const library = await sourceRef.current.getSongs(0, 150);
+        library = await sourceRef.current
+          .getRandomSongs(200)
+          .catch(() => sourceRef.current.getSongs(0, 150));
         picked = pickAutoDjSongs({ ...base, library });
       } catch {
         /* library fallback is optional */
@@ -654,6 +657,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     if (!picked.length && [...recentIds].some((id) => !queuedIds.has(id))) {
       picked = pickAutoDjSongs({
         ...base,
+        library,
         recent: [],
         recentIds: new Set(),
         artistSpacing: 0,
