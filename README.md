@@ -167,3 +167,5 @@ The script connects to `kristin@192.168.4.22` by default. Set `UBUNTU_TARGET` to
 If LlamaDrome is useful to you, you can support development with Cash App:
 
 **[Donate with Cash App: $tvancalvin](https://cash.app/$tvancalvin)**
+
+Or get T'Van a gift and make a girl happy from this **[Amazon Wishlist](https://www.amazon.com/hz/wishlist/ls/1COJYG3AO1SXD?ref_=wl_share)**.
