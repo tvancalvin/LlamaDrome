@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ElectronBridge, PublicAuth, ServerInfo } from '../types';
 import { useAuthSession } from '../hooks/useAuthSession';
 import { useRemotePlayer } from '../hooks/useRemotePlayer';
@@ -14,7 +14,20 @@ export function LibraryApp({ bridge }: { bridge: ElectronBridge }) {
   const { auth, setAuth, serverInfo, setServerInfo, booting, client } = useAuthSession(bridge);
   const player = useRemotePlayer(bridge);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [albumRequest, setAlbumRequest] = useState<{ id: string; nonce: number } | null>(null);
+  const albumNonceRef = useRef(0);
   const { toast, showToast } = useToast();
+
+  /* Another window can ask the Library to show an album, even while this window loads. */
+  useEffect(() => {
+    const requestAlbum = (albumId: string | null) => {
+      if (!albumId) return;
+      albumNonceRef.current += 1;
+      setAlbumRequest({ id: albumId, nonce: albumNonceRef.current });
+    };
+    requestAlbum(bridge.takePendingAlbum());
+    return bridge.onOpenAlbum((albumId) => requestAlbum(albumId));
+  }, [bridge]);
 
   useForwardedShortcuts(bridge, player, Boolean(auth) && !settingsOpen);
 
@@ -50,6 +63,7 @@ export function LibraryApp({ bridge }: { bridge: ElectronBridge }) {
             player={player}
             onOpenSettings={() => setSettingsOpen(true)}
             onToast={showToast}
+            albumRequest={albumRequest}
           />
         </div>
       )}

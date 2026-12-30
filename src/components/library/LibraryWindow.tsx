@@ -81,6 +81,7 @@ interface LibraryWindowProps {
   player: PlayerControls;
   onOpenSettings: () => void;
   onToast: ToastFn;
+  albumRequest?: { id: string; nonce: number } | null;
 }
 
 export function LibraryWindow({
@@ -90,6 +91,7 @@ export function LibraryWindow({
   player,
   onOpenSettings,
   onToast,
+  albumRequest,
 }: LibraryWindowProps) {
   const [viewStack, setViewStack] = useState<LibraryView[]>([{ kind: 'home' }]);
   const [query, setQuery] = useState('');
@@ -169,6 +171,17 @@ export function LibraryWindow({
   const goBack = useCallback(() => {
     setViewStack((stack) => (stack.length > 1 ? stack.slice(0, -1) : [{ kind: 'home' }]));
   }, []);
+
+  /* Open an album asked for by another window, such as the Visualizer song pane. */
+  useEffect(() => {
+    if (!albumRequest?.id) return;
+    clearSearch();
+    setViewStack((stack) => {
+      const top = stack[stack.length - 1];
+      if (top.kind === 'album' && top.id === albumRequest.id) return stack;
+      return [...stack, { kind: 'album', id: albumRequest.id }];
+    });
+  }, [albumRequest, clearSearch]);
 
   const openAlbum = useCallback(
     (album: Album) => {

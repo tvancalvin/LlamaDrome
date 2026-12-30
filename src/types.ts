@@ -312,6 +312,9 @@ export interface ElectronBridge {
   onMaximizeChange(callback: (maximized: boolean) => void): () => void;
   onAuthChanged(callback: (payload: AuthChangedPayload) => void): () => void;
   focusWindow(role: AuxWindowRole): void;
+  openAlbumInLibrary(albumId: string): void;
+  onOpenAlbum(callback: (albumId: string) => void): () => void;
+  takePendingAlbum(): string | null;
   publishPlayerState(message: PlayerStateMessage): void;
   getPlayerState(): Promise<{ state: PlayerSnapshot | null }>;
   onPlayerState(callback: (message: PlayerStateMessage) => void): () => void;

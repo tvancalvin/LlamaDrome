@@ -80,6 +80,15 @@
   border: 1px solid rgba(57, 255, 62, 0.26);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 18px rgba(0, 0, 0, 0.35);
 }
+.viz-now-link {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.viz-now-link:hover,
+.viz-now-link:focus-visible {
+  border-color: rgba(57, 255, 62, 0.55);
+  outline: none;
+}
 .viz-now-cover {
   flex: none;
   width: 44px;

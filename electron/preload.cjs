@@ -30,6 +30,12 @@ contextBridge.exposeInMainWorld('winamp', {
       }),
     ),
   focusWindow: (role) => ipcRenderer.send('winamp:focus-window', role),
+  openAlbumInLibrary: (albumId) => ipcRenderer.send('winamp:open-album', albumId),
+  onOpenAlbum: (callback) =>
+    subscribe('winamp:open-album', (albumId) => {
+      if (typeof albumId === 'string' && albumId) callback(albumId);
+    }),
+  takePendingAlbum: () => ipcRenderer.sendSync('winamp:take-pending-album'),
   publishPlayerState: (message) => ipcRenderer.send('winamp:player-state', message),
   getPlayerState: () => ipcRenderer.invoke('winamp:get-player-state'),
   onPlayerState: (callback) => subscribe('winamp:player-state', callback),

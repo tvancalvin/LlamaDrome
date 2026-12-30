@@ -149,6 +149,7 @@ const playerFrame = {
 };
 let windowSaveTimer = null;
 let pendingFocusRole = null;
+let pendingLibraryAlbum = null;
 let tray = null;
 let hiddenToTray = false;
 let exitOnPlayerClose = true;
@@ -798,6 +799,27 @@ function sanitizeParams(input) {
   return output;
 }
 
+/* Show the Library window on an album, opening the window when it is closed. */
+function openAlbumInLibrary(albumId) {
+  if (typeof albumId !== 'string' || !albumId) return;
+  const win = auxWindows.library;
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('winamp:open-album', albumId);
+    return;
+  }
+  /* The Library window is closed or still loading. The renderer takes this album on mount. */
+  pendingLibraryAlbum = albumId;
+  pendingFocusRole = 'library';
+  if (lastPlayerState && lastPlayerState.libraryOpen !== false) {
+    applyAuxVisibility();
+  } else {
+    forwardPlayerCommand({ type: 'setLibraryOpen', value: true });
+  }
+}
+
 function registerIpc() {
   ipcMain.on('winamp:config', (event) => {
     event.returnValue = {
@@ -849,6 +871,15 @@ function registerIpc() {
   });
 
   ipcMain.handle('winamp:get-player-state', async () => ({ state: lastPlayerState }));
+
+  ipcMain.on('winamp:open-album', (_event, albumId) => {
+    openAlbumInLibrary(albumId);
+  });
+
+  ipcMain.on('winamp:take-pending-album', (event) => {
+    event.returnValue = pendingLibraryAlbum;
+    pendingLibraryAlbum = null;
+  });
 
   ipcMain.on('winamp:focus-window', (_event, role) => {
     if (!AUX_ROLES.includes(role)) return;

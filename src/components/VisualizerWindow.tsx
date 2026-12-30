@@ -82,6 +82,10 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
   const subtitle = track
     ? `${track.artist}${total > 0 ? ` · ${formatTime(elapsed)} / ${formatTime(total)}` : ''}`
     : 'Press play in the Player or Library to start the show';
+  const albumId = track?.albumId;
+  const openAlbum = () => {
+    if (albumId) bridge.openAlbumInLibrary(albumId);
+  };
   const coverId = track ? track.coverArt ?? track.albumId ?? track.id : undefined;
   const coverSrc =
     coverId && bridge.mediaBase
@@ -113,7 +117,25 @@ export function VisualizerWindow({ bridge, player }: VisualizerWindowProps) {
 
           <div className="visualizer-overlay">
             <div className="viz-top">
-              <div className="viz-now">
+              <div
+                className={cn('viz-now', albumId && 'viz-now-link')}
+                role={albumId ? 'button' : undefined}
+                tabIndex={albumId ? 0 : undefined}
+                title={albumId ? `Open “${track?.album || track?.title}” in the Library` : undefined}
+                onClick={albumId ? openAlbum : undefined}
+                onKeyDown={
+                  albumId
+                    ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openAlbum();
+                          event.currentTarget.blur();
+                        }
+                      }
+                    : undefined
+                }
+              >
                 {track && (
                   <CoverImage
                     src={coverSrc}
