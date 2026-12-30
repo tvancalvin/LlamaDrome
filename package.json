@@ -21,7 +21,9 @@
     "clips:list": "python3 scripts/preprocess_dancer_clips.py --list",
     "clips:preprocess": "python3 scripts/preprocess_dancer_clips.py",
     "pack": "tsc --noEmit && vite build && electron-builder --linux dir --x64 --publish never",
-    "dist": "tsc --noEmit && vite build && electron-builder --linux AppImage --x64 --publish never"
+    "dist": "tsc --noEmit && vite build && electron-builder --linux AppImage --x64 --publish never",
+    "pack:win": "tsc --noEmit && vite build && electron-builder --win dir --x64 --publish never --config.npmRebuild=false",
+    "dist:win": "tsc --noEmit && vite build && electron-builder --win nsis portable --x64 --publish never --config.npmRebuild=false"
   },
   "dependencies": {
     "@fontsource/pixelify-sans": "^6.0.0",
@@ -69,6 +71,31 @@
     },
     "appImage": {
       "artifactName": "LlamaDrome-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "files": [
+        "dist/**/*",
+        "electron/**/*",
+        "package.json",
+        "!node_modules/mpris-service/**",
+        "!node_modules/dbus-next/**",
+        "!node_modules/abstract-socket/**",
+        "!node_modules/deep-equal/**",
+        "!node_modules/source-map-support/**"
+      ],
+      "icon": "electron/assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "LlamaDrome-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "LlamaDrome-${version}-win-portable-${arch}.${ext}"
     }
   }
 }

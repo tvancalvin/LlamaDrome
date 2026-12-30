@@ -7,7 +7,7 @@ const { app } = require('electron');
 const LEGACY_APP_NAME = 'Winamp Navidrome';
 const MIGRATION_MARKER = '.migrated-from-winamp';
 const PRIVATE_FILES = ['auth.json', 'window-state.json'];
-const SKIP_NAMES = /(^|\/)(SingletonLock|SingletonSocket|SingletonCookie|lockfile|\.migrated-from-winamp)$/;
+const SKIP_NAMES = /(^|[\\/])(SingletonLock|SingletonSocket|SingletonCookie|lockfile|\.migrated-from-winamp)$/;
 
 /* Return the PID of a running old app instance, or null when it is closed. */
 function legacyInstancePid(legacyData) {

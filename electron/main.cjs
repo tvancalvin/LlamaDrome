@@ -159,6 +159,9 @@ let mprisCurrentTrackId = '';
 
 app.setName(APP_NAME);
 
+/* Group the Windows taskbar button and notifications under the installer app ID. */
+if (process.platform === 'win32') app.setAppUserModelId('net.tvsn.llamadrome');
+
 /* Bring saved login, window positions and settings over from the old app name. */
 migrateLegacyAppData();
 
@@ -1459,7 +1462,31 @@ function rendererUrl(role) {
   return url.toString();
 }
 
+/*
+ * Frameless windows have no menu bar. On Windows, handle the Edit shortcut
+ * keys here so copy, paste, cut, select all, undo, and redo work in the
+ * login fields and other text inputs.
+ */
+function attachEditShortcuts(win) {
+  if (process.platform !== 'win32') return;
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;
+    const key = String(input.key || '').toLowerCase();
+    const contents = win.webContents;
+    if (key === 'a') contents.selectAll();
+    else if (key === 'c') contents.copy();
+    else if (key === 'v') contents.paste();
+    else if (key === 'x') contents.cut();
+    else if (key === 'z' && input.shift) contents.redo();
+    else if (key === 'z') contents.undo();
+    else if (key === 'y') contents.redo();
+    else return;
+    event.preventDefault();
+  });
+}
+
 function attachWindowSecurity(win) {
+  attachEditShortcuts(win);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, url) => {
     const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -1593,7 +1620,7 @@ function refreshTrayMenu() {
 }
 
 function setupTray() {
-  if (process.platform !== 'linux' || tray) return;
+  if ((process.platform !== 'linux' && process.platform !== 'win32') || tray) return;
   try {
     const iconPath = path.join(__dirname, 'assets', 'icon.png');
     const icon = nativeImage.createFromPath(iconPath);

@@ -36,7 +36,7 @@ These screenshots use a demo library and a local demo server. They show the Play
 
 ## Requirements
 
-- Linux (x64), the packaged target of this project.
+- Linux (x64) and Windows (x64).
 - [Bun](https://bun.sh/) for installing packages and running the scripts.
 - A reachable Navidrome server with the Subsonic API enabled.
 
@@ -58,6 +58,8 @@ Other scripts:
 | `bun run start` | Starts Electron with the built renderer. |
 | `bun run pack` | Builds an unpacked Linux app in `release/`. |
 | `bun run dist` | Builds the Linux AppImage in `release/`. |
+| `bun run pack:win` | Builds an unpacked Windows app in `release/win-unpacked/`. |
+| `bun run dist:win` | Builds the Windows installer and portable app in `release/`. |
 | `bun run release` | Builds the AppImage, checks its hash, updates the local install, and deploys to the Ubuntu machine. |
 | `bun run clips:list` | Lists the dancer video clips and their metadata. |
 | `bun run clips:preprocess` | Turns dancer clips into compact vector JSON and review sheets. |
@@ -108,6 +110,32 @@ chmod +x release/LlamaDrome-*-x86_64.AppImage
 ```
 
 The AppImage needs FUSE. If FUSE is not available, run it with `--appimage-extract-and-run`.
+
+## Build for Windows
+
+```bash
+bun run pack:win
+bun run dist:win
+```
+
+`bun run dist:win` writes these files to `release/`:
+
+- `LlamaDrome-Setup-<version>-x64.exe`: the installer. It installs for the current user and lets you choose the folder.
+- `LlamaDrome-<version>-win-portable-x64.exe`: the portable app. It runs without an install.
+
+On Windows, LlamaDrome has a system tray icon with the same menu as on Linux. MPRIS media controls are Linux-only. Copy, paste, and select all (Ctrl+C, Ctrl+V, Ctrl+A) work in the text fields.
+
+### Build and run on Linux with Wine
+
+A Linux machine can build and run the Windows app when Wine is installed (`sudo dnf install wine` on Fedora). `electron-builder` uses Wine to set the app icon and to build the installer.
+
+```bash
+scripts/wine-win10.sh --setup
+bun run dist:win
+scripts/wine-win10.sh release/win-unpacked/LlamaDrome.exe --no-sandbox --disable-gpu
+```
+
+The Wine prefix is `~/.local/share/wineprefixes/llamadrome-win10`. It reports Windows 10 (version 19045) and uses 64-bit Windows. Set `WINEPREFIX` to use another prefix.
 
 ## Release and install
 
@@ -179,7 +207,7 @@ You can scan one album folder, an artist folder, or your whole library. After rs
 
 ## How it works
 
-- `electron/main.cjs` handles app lifecycle, the four windows, Subsonic API requests, the local media bridge, and saved login/window state.
+- `electron/main.cjs` handles app lifecycle, the four windows, Subsonic API requests, the local media bridge, and saved login/window state. On Windows it also sets the app user model ID and handles the Edit shortcut keys.
 - `electron/preload.cjs` exposes a small, context-isolated bridge to the renderer.
 - `src/` contains the React and TypeScript interface.
 - `electron/linux-launch.cjs` handles Linux Wayland startup. When a local X11 display is available, it restarts the app once with `--ozone-platform=x11` on the command line before Electron starts, so Chromium uses one display backend and the windows keep their saved positions. Without a usable X11 display it stays on Wayland.
