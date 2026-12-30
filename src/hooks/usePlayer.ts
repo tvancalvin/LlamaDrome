@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EqPresetName, MusicSource, RepeatMode, Song } from '../types';
+import type { EqPresetName, MusicSource, ReplayGainMode, RepeatMode, Song } from '../types';
 import { clamp, shuffleCopy } from '../lib/format';
 import { SPECTRUM_FFT_SIZE } from '../lib/spectrum';
 import {
@@ -11,7 +11,7 @@ import {
   seedWeight,
 } from '../lib/autoDj';
 
-export type { EqPresetName, RepeatMode } from '../types';
+export type { EqPresetName, ReplayGainMode, RepeatMode } from '../types';
 
 export const EQ_FREQUENCIES = [70, 180, 320, 600, 1000, 3000, 6000, 12000, 14000, 16000] as const;
 export const EQ_LABELS = ['70', '180', '320', '600', '1K', '3K', '6K', '12K', '14K', '16K'] as const;
@@ -52,6 +52,7 @@ interface PlayerSettings {
   eqGains: number[];
   preamp: number;
   preset: EqPresetName | 'Custom';
+  replayGainMode: ReplayGainMode;
   playlistOpen: boolean;
   libraryOpen: boolean;
   visualizerOpen: boolean;
@@ -99,6 +100,10 @@ function sanitizeStoredSong(value: unknown): Song | null {
     bitRate: number('bitRate'),
     suffix: storedString(raw.suffix),
     playCount: number('playCount'),
+    trackGain: number('trackGain'),
+    albumGain: number('albumGain'),
+    trackPeak: number('trackPeak'),
+    albumPeak: number('albumPeak'),
     radioStationId: storedString(raw.radioStationId),
   };
 }
@@ -153,6 +158,7 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   eqGains: EQ_PRESETS.Flat.gains.slice(),
   preamp: 0,
   preset: 'Flat',
+  replayGainMode: 'off',
   playlistOpen: true,
   libraryOpen: true,
   visualizerOpen: false,
@@ -171,6 +177,8 @@ function loadSettings(): PlayerSettings {
       stored.preset === 'Custom' || (typeof stored.preset === 'string' && stored.preset in EQ_PRESETS)
         ? (stored.preset as EqPresetName | 'Custom')
         : 'Flat';
+    const replayGainMode: ReplayGainMode =
+      stored.replayGainMode === 'track' || stored.replayGainMode === 'album' ? stored.replayGainMode : 'off';
     const fade = typeof stored.crossfadeSeconds === 'number' && Number.isFinite(stored.crossfadeSeconds)
       ? stored.crossfadeSeconds
       : 0;
@@ -190,6 +198,7 @@ function loadSettings(): PlayerSettings {
       eqGains: gains,
       preamp: clamp(typeof stored.preamp === 'number' && Number.isFinite(stored.preamp) ? stored.preamp : 0, -EQ_GAIN_LIMIT, EQ_GAIN_LIMIT),
       preset,
+      replayGainMode,
       playlistOpen: stored.playlistOpen !== false,
       libraryOpen: stored.libraryOpen !== false,
       visualizerOpen: Boolean(stored.visualizerOpen),
@@ -203,6 +212,19 @@ function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
+/* Gain factor for ReplayGain. A boost is capped by the peak value so loud parts do not clip. */
+export function replayGainLinear(song: Song | null | undefined, mode: ReplayGainMode): number {
+  if (!song || mode === 'off' || song.radioStationId) return 1;
+  const gainDb = mode === 'album' ? song.albumGain : song.trackGain;
+  if (typeof gainDb !== 'number' || !Number.isFinite(gainDb)) return 1;
+  const peak = mode === 'album' ? song.albumPeak : song.trackPeak;
+  let linear = dbToGain(gainDb);
+  if (linear > 1 && typeof peak === 'number' && Number.isFinite(peak) && peak > 0) {
+    linear = Math.min(linear, 1 / peak);
+  }
+  return Math.max(linear, 0);
+}
+
 interface StereoAnalysers {
   left: AnalyserNode;
   right: AnalyserNode;
@@ -212,6 +234,7 @@ interface AudioGraph {
   ctx: AudioContext;
   sources: [MediaElementAudioSourceNode, MediaElementAudioSourceNode];
   deckGains: [GainNode, GainNode];
+  replayGain: GainNode;
   preamp: GainNode;
   filters: BiquadFilterNode[];
   volume: GainNode;
@@ -321,6 +344,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       });
       graph.volume.gain.setTargetAtTime(s.muted ? 0 : s.volume, now, 0.02);
       graph.panner.pan.setTargetAtTime(s.balance, now, 0.02);
+      const song = indexRef.current >= 0 ? queueRef.current[indexRef.current] : null;
+      graph.replayGain.gain.setTargetAtTime(replayGainLinear(song, s.replayGainMode), now, 0.02);
       for (const deck of [0, 1] as DeckIndex[]) {
         const audio = getDeck(deck);
         if (!audio) continue;
@@ -356,6 +381,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const ctx = new Ctor();
       const mediaSource = ctx.createMediaElementSource(audio);
       const mediaSourceB = ctx.createMediaElementSource(second);
+      const replayGain = ctx.createGain();
       const preamp = ctx.createGain();
       const filters = EQ_FREQUENCIES.map((frequency, i) => {
         const filter = ctx.createBiquadFilter();
@@ -385,8 +411,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       deckGains[1].gain.value = activeDeckRef.current === 1 ? 1 : 0;
       mediaSource.connect(deckGains[0]);
       mediaSourceB.connect(deckGains[1]);
-      deckGains[0].connect(preamp);
-      deckGains[1].connect(preamp);
+      deckGains[0].connect(replayGain);
+      deckGains[1].connect(replayGain);
+      replayGain.connect(preamp);
 
       let cursor: AudioNode = preamp;
       for (const filter of filters) {
@@ -409,6 +436,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         ctx,
         sources: [mediaSource, mediaSourceB],
         deckGains,
+        replayGain,
         preamp,
         filters,
         volume,
@@ -575,6 +603,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     queueVersionRef.current += 1;
     indexRef.current = saved.index;
     setIndexState(saved.index);
+    applyGraph();
     currentTimeRef.current = saved.currentTime;
     setCurrentTime(saved.currentTime);
     setIsPlaying(false);
@@ -597,7 +626,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       audio.load();
     }
     updateMediaSession(song);
-  }, [cancelPreload, clearFadeTimer, setDeckGain, updateMediaSession]);
+  }, [applyGraph, cancelPreload, clearFadeTimer, setDeckGain, updateMediaSession]);
 
   const chooseNextIndex = useCallback((): number | null => {
     const q = queueRef.current;
@@ -719,6 +748,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       activeDeckRef.current = toDeck;
       indexRef.current = nextIndex;
       setIndexState(nextIndex);
+      applyGraph();
       setError(null);
       setBuffering(true);
       currentTimeRef.current = 0;
@@ -782,7 +812,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
       return true;
     },
-    [cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
+    [applyGraph, cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
   );
 
   const finishAutoDjLookup = useCallback(
@@ -1521,6 +1551,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     applyPreset('Flat');
   }, [applyPreset]);
 
+  const setReplayGainMode = useCallback((mode: ReplayGainMode) => {
+    setSettings((s) => (s.replayGainMode === mode ? s : { ...s, replayGainMode: mode }));
+  }, []);
+
   /* The refs let audio events and media keys call the latest callbacks. */
   const togglePlayRef = useRef(togglePlay);
   const previousRef = useRef(previous);
@@ -1746,6 +1780,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     eqGains: settings.eqGains,
     preamp: settings.preamp,
     preset: settings.preset,
+    replayGainMode: settings.replayGainMode,
     playlistOpen: settings.playlistOpen,
     libraryOpen: settings.libraryOpen,
     visualizerOpen: settings.visualizerOpen,
@@ -1776,6 +1811,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setPreamp,
     applyPreset,
     resetEq,
+    setReplayGainMode,
     setPlaylistOpen,
     setLibraryOpen,
     setVisualizerOpen,

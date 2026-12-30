@@ -23,6 +23,7 @@ const EMPTY_SNAPSHOT: PlayerSnapshot = {
   eqGains: EQ_PRESETS.Flat.gains.slice(),
   preamp: 0,
   preset: 'Flat',
+  replayGainMode: 'off',
   playlistOpen: true,
   libraryOpen: true,
   visualizerOpen: false,
@@ -270,6 +271,14 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     send({ type: 'resetEq' });
   }, [send, update]);
 
+  const setReplayGainMode = useCallback(
+    (mode: PlayerSnapshot['replayGainMode']) => {
+      update((previous) => ({ ...previous, replayGainMode: mode }));
+      send({ type: 'setReplayGainMode', value: mode });
+    },
+    [send, update],
+  );
+
   const setPlaylistOpen = useCallback(
     (value: boolean) => {
       update((previous) => ({ ...previous, playlistOpen: value }));
@@ -319,6 +328,7 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     eqGains: state.eqGains,
     preamp: state.preamp,
     preset: state.preset,
+    replayGainMode: state.replayGainMode,
     playlistOpen: state.playlistOpen,
     libraryOpen: state.libraryOpen,
     visualizerOpen: state.visualizerOpen,
@@ -349,6 +359,7 @@ export function useRemotePlayer(bridge: ElectronBridge): PlayerControls {
     setPreamp,
     applyPreset,
     resetEq,
+    setReplayGainMode,
     setPlaylistOpen,
     setLibraryOpen,
     setVisualizerOpen,

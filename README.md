@@ -26,6 +26,7 @@ These screenshots use a demo library and a local demo server. They show the Play
 - Internet Radio in the Library lists the radio stations from Navidrome and plays them through the local bridge.
 - The queue and current playback position are saved on this computer and restored paused after a restart.
 - 10-band graphic equalizer with a gain slider, 16 presets, and an enable toggle. Use the **EQ** button on the Player to show the Equalizer below the Player or hide it and shrink the window.
+- ReplayGain volume leveling with Off, Track, and Album modes. Select **LEVEL** on the Equalizer panel. Track mode uses the song's track gain, and Album mode uses the album gain. The app caps a boost with the peak value so loud parts do not clip. Radio streams stay unchanged.
 - Playlist window with queue controls, track playback, and an **AUTOSCROLL** toggle that keeps the playing track in view. Repeat modes, shuffle, Auto DJ, and crossfade are on the Player.
 - Visualizer window with a spectrum analyzer, oscilloscope, analog VU meter, Trancer mode, and classic-style WebGL modes: Plasma Flow, Hypnotic Tunnel, and Milk Warp. Trancer mode plays the bundled clips with colored trails. With no music, Trancer loops only `Silhouette_woman_dancing_205d6b8e` forward and back. With music, clip changes land on beats when a beat is detected, and otherwise change at the loop end. The glow and trail colors follow the low, middle, and high bands. It zooms strongly on beats and low bass, even when the dancer leaves the frame. The backdrop zooms with the dancer at lower strength, so the floor grid and glow shift with a sense of parallax. Music clip changes use fast alternating zoom-in and zoom-out jump cuts: the zoom pushes before a clip change, drifts slowly if the beat is late, then settles on the new clip. It has its own resizable window and stays windowed.
 - Four windows that remember their position. The Library, Playlist, and Visualizer remember their size. The Player has a fixed width and grows to show the Equalizer panel.
@@ -145,6 +146,36 @@ The script connects to `kristin@192.168.4.22` by default. Set `UBUNTU_TARGET` to
 | `Left` / `Right` | Seek back or forward 5 seconds |
 | `Up` / `Down` | Change volume by 5% |
 | `1`–`7` (Visualizer) | Pick a visualizer mode |
+
+## ReplayGain volume leveling
+
+LlamaDrome can level the volume between songs and between albums. It reads the ReplayGain values from the song data that Navidrome sends: track gain, album gain, and their peak values. The files in your music library must have these tags for this to work. A song without the selected gain value plays at its normal volume.
+
+Select **LEVEL** on the Equalizer panel:
+
+- **Off**: no change (default).
+- **Track**: use the gain for each song. Good for shuffled playlists and mixed queues.
+- **Album**: use the gain for the whole album, so the quiet and loud parts of an album stay as the artist made them.
+
+A positive gain (a boost) is capped with the peak value. This keeps the loudest part of the song below full scale, so it does not clip. Negative gain (attenuation) is used as written. The choice is saved with your player settings.
+
+### Add ReplayGain tags with rsgain
+
+[rsgain](https://github.com/complexlogic/rsgain) scans your music files and writes the ReplayGain tags (track gain, album gain, track peak, and album peak). Install it with your package manager, or build it from its GitHub page.
+
+Easy mode scans a folder recursively and writes the tags for each album folder:
+
+```bash
+rsgain easy /path/to/music
+```
+
+Easy mode expects each album in its own folder. Useful options:
+
+- `rsgain easy -S /path/to/music` skips files that already have ReplayGain tags.
+- `rsgain easy -m 4 /path/to/music` scans with 4 threads.
+- `rsgain easy -q /path/to/music` hides the progress messages.
+
+You can scan one album folder, an artist folder, or your whole library. After rsgain writes the tags, scan your library in Navidrome again so it reads the new values. Then reload or restart LlamaDrome and select **Track** or **Album** on the Equalizer panel.
 
 ## How it works
 

@@ -52,6 +52,12 @@ function asNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function asOptionalNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function mapSong(raw: Raw): Song {
   const track = asNumber(raw.track);
   const discNumber = asNumber(raw.discNumber);
@@ -60,6 +66,7 @@ function mapSong(raw: Raw): Song {
   const playCount = asNumber(raw.playCount);
   const userRating = asNumber(raw.userRating ?? raw.rating);
   const albumId = raw.albumId ? String(raw.albumId) : raw.parent ? String(raw.parent) : undefined;
+  const replayGain = raw.replayGain && typeof raw.replayGain === 'object' ? (raw.replayGain as Raw) : {};
   return {
     id: String(raw.id ?? ''),
     title: asString(raw.title, 'Untitled'),
@@ -80,6 +87,10 @@ function mapSong(raw: Raw): Song {
     lastPlayed: asString(raw.lastPlayed) || undefined,
     created: asString(raw.created) || undefined,
     userRating: userRating > 0 ? userRating : undefined,
+    trackGain: asOptionalNumber(replayGain.trackGain ?? raw.rgTrackGain),
+    albumGain: asOptionalNumber(replayGain.albumGain ?? raw.rgAlbumGain),
+    trackPeak: asOptionalNumber(replayGain.trackPeak ?? raw.rgTrackPeak),
+    albumPeak: asOptionalNumber(replayGain.albumPeak ?? raw.rgAlbumPeak),
   };
 }
 

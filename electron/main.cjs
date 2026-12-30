@@ -109,6 +109,7 @@ const PLAYER_COMMAND_TYPES = new Set([
   'setPreamp',
   'applyPreset',
   'resetEq',
+  'setReplayGainMode',
   'setPlaylistOpen',
   'setLibraryOpen',
   'setVisualizerOpen',

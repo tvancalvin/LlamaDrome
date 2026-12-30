@@ -5,6 +5,7 @@ import {
   EQ_PRESET_NAMES,
   type EqPresetName,
   type PlayerControls,
+  type ReplayGainMode,
 } from '../hooks/usePlayer';
 import { cn } from '../lib/format';
 import { RetroSlider } from './controls';
@@ -23,7 +24,7 @@ function formatDbShort(value: number): string {
 }
 
 export function EqualizerPanel({ player }: { player: PlayerControls }) {
-  const { eqEnabled, eqGains, preamp, preset } = player;
+  const { eqEnabled, eqGains, preamp, preset, replayGainMode } = player;
 
   return (
     <section className={cn('eq-panel', !eqEnabled && 'eq-bypassed')} aria-label="Graphic equalizer">
@@ -60,6 +61,20 @@ export function EqualizerPanel({ player }: { player: PlayerControls }) {
                   {name}
                 </option>
               ))}
+            </select>
+          </label>
+
+          <label className="eq-preset eq-leveling">
+            <span>LEVEL</span>
+            <select
+              value={replayGainMode}
+              onChange={(event) => player.setReplayGainMode(event.target.value as ReplayGainMode)}
+              aria-label="ReplayGain volume leveling"
+              title="ReplayGain volume leveling: Off, Track gain, or Album gain"
+            >
+              <option value="off">Off</option>
+              <option value="track">Track</option>
+              <option value="album">Album</option>
             </select>
           </label>
 

@@ -28,6 +28,11 @@ export interface Song {
   lastPlayed?: string;
   created?: string;
   userRating?: number;
+  /* ReplayGain values from Navidrome: gain in dB, peak as a linear sample value. */
+  trackGain?: number;
+  albumGain?: number;
+  trackPeak?: number;
+  albumPeak?: number;
   radioStationId?: string;
 }
 
@@ -200,6 +205,7 @@ export type RestoreResult = { ok: true; auth: PublicAuth | null; info: ServerInf
 export type ApiParams = Record<string, string | number | boolean | undefined | null | string[]>;
 
 export type RepeatMode = 'off' | 'all' | 'one';
+export type ReplayGainMode = 'off' | 'track' | 'album';
 export type EqPresetName =
   | 'Flat'
   | 'Acoustic'
@@ -236,6 +242,7 @@ export interface PlayerSnapshot {
   eqGains: number[];
   preamp: number;
   preset: EqPresetName | 'Custom';
+  replayGainMode: ReplayGainMode;
   playlistOpen: boolean;
   libraryOpen: boolean;
   visualizerOpen: boolean;
@@ -292,6 +299,7 @@ export type PlayerCommand =
   | { type: 'setPreamp'; value: number }
   | { type: 'applyPreset'; name: EqPresetName }
   | { type: 'resetEq' }
+  | { type: 'setReplayGainMode'; value: ReplayGainMode }
   | { type: 'setPlaylistOpen'; value: boolean }
   | { type: 'setLibraryOpen'; value: boolean }
   | { type: 'setVisualizerOpen'; value: boolean };

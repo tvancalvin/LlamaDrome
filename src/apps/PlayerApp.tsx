@@ -194,6 +194,9 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
         case 'resetEq':
           p.resetEq();
           break;
+        case 'setReplayGainMode':
+          p.setReplayGainMode(command.value);
+          break;
         case 'setPlaylistOpen':
           p.setPlaylistOpen(command.value);
           break;
