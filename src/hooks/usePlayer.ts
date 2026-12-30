@@ -662,8 +662,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     return next;
   }, []);
 
-  const fetchAutoDjSongs = useCallback(async (song: Song): Promise<Song[]> => {
-    const queuedIds = new Set(queueRef.current.map((item) => item.id));
+  /* Pick songs with the Auto DJ rules: similar seeds, recent filter, and artist spacing. */
+  const fetchAutoDjMix = useCallback(async (song: Song, excludedIds: Set<string>, count: number): Promise<Song[]> => {
     const recent = loadRecentSongs();
     const recentIds = new Set(recent.map((item) => item.id));
     const seeds = buildAutoDjSeeds(song, recent);
@@ -676,32 +676,39 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         }
       }),
     );
-    const base = { current: song, recent, excludedIds: queuedIds, recentIds, pools };
+    const base = { current: song, recent, excludedIds, recentIds, pools };
     /* Prefer songs that pass the spacing rules before relaxing them. */
-    let picked = pickAutoDjSongs({ ...base, allowRelax: false });
+    let picked = pickAutoDjSongs({ ...base, count, allowRelax: false });
     let library: Song[] = [];
-    if (picked.length < AUTODJ_COUNT) {
+    if (picked.length < count) {
       try {
         library = await sourceRef.current
           .getRandomSongs(200)
           .catch(() => sourceRef.current.getSongs(0, 150));
-        picked = pickAutoDjSongs({ ...base, library });
+        picked = pickAutoDjSongs({ ...base, library, count });
       } catch {
         /* library fallback is optional */
       }
     }
     /* If every song was played recently, relax the recent filter. */
-    if (!picked.length && [...recentIds].some((id) => !queuedIds.has(id))) {
+    if (!picked.length && [...recentIds].some((id) => !excludedIds.has(id))) {
       picked = pickAutoDjSongs({
         ...base,
         library,
+        count,
         recent: [],
         recentIds: new Set(),
         artistSpacing: 0,
       });
     }
-    return picked.slice(0, AUTODJ_COUNT);
+    return picked.slice(0, count);
   }, []);
+
+  const fetchAutoDjSongs = useCallback(
+    (song: Song) =>
+      fetchAutoDjMix(song, new Set(queueRef.current.map((item) => item.id)), AUTODJ_COUNT),
+    [fetchAutoDjMix],
+  );
 
   const prepareStandby = useCallback(
     (nextIndex: number, forIndex: number, version: number) => {
@@ -1012,6 +1019,28 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     },
     [playIndex],
   );
+
+  /* Replace the queue with a fresh Auto DJ mix, seeded by the current or last played track. */
+  const playFreshMix = useCallback(async (): Promise<number> => {
+    const q = queueRef.current;
+    const cur = indexRef.current >= 0 && indexRef.current < q.length ? q[indexRef.current] : null;
+    const recent = loadRecentSongs();
+    const baseSong = cur && !cur.radioStationId ? cur : recent.find((song) => !song.radioStationId) ?? null;
+    const excludedIds = new Set(q.map((item) => item.id));
+    let picked: Song[] = [];
+    if (baseSong) picked = await fetchAutoDjMix(baseSong, excludedIds, AUTODJ_COUNT);
+    if (!picked.length) {
+      const library = await sourceRef.current
+        .getRandomSongs(200)
+        .catch(() => sourceRef.current.getSongs(0, 150));
+      const fresh = library.filter((song) => !song.radioStationId && !excludedIds.has(song.id));
+      const pool = fresh.length ? fresh : library.filter((song) => !song.radioStationId);
+      picked = shuffleCopy(pool).slice(0, AUTODJ_COUNT);
+    }
+    if (!picked.length) return 0;
+    playSongs(picked, 0);
+    return picked.length;
+  }, [fetchAutoDjMix, playSongs]);
 
   const playAt = useCallback(
     (targetIndex: number) => {
@@ -1795,6 +1824,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     libraryOpen: settings.libraryOpen,
     visualizerOpen: settings.visualizerOpen,
     playSongs,
+    playFreshMix,
     playAt,
     addToQueue,
     randomizeQueue,
@@ -1829,4 +1859,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
 }
 
 export type PlayerController = ReturnType<typeof usePlayer>;
-export type PlayerControls = Omit<PlayerController, 'audioRef' | 'secondaryAudioRef' | 'analyserRef' | 'stereoRef'>;
+export type PlayerControls = Omit<
+  PlayerController,
+  'audioRef' | 'secondaryAudioRef' | 'analyserRef' | 'stereoRef' | 'playFreshMix'
+>;

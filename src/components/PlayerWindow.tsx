@@ -376,8 +376,8 @@ export function PlayerWindow({
             type="button"
             className="transport-btn eject-btn"
             onClick={onEject}
-            title="Eject: load a fresh random mix"
-            aria-label="Load a fresh random mix"
+            title="Eject: load a fresh Auto DJ mix"
+            aria-label="Load a fresh Auto DJ mix"
           >
             <IconEject />
           </button>

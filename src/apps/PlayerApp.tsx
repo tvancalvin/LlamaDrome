@@ -78,8 +78,21 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   }, [loadRandomMix, player]);
 
   const handleEject = useCallback(() => {
-    void loadRandomMix(true);
-  }, [loadRandomMix]);
+    if (fallbackBusyRef.current) return;
+    fallbackBusyRef.current = true;
+    void player
+      .playFreshMix()
+      .then((count) => {
+        if (count > 0) showToast(`Ejected the old queue. Loaded a fresh mix of ${count} tracks.`);
+        else showToast('No tracks found in your library yet.', 'error');
+      })
+      .catch((mixError) => {
+        showToast(errorMessage(mixError), 'error');
+      })
+      .finally(() => {
+        fallbackBusyRef.current = false;
+      });
+  }, [player, showToast]);
 
   /* Commands from the auxiliary windows. */
   const playerRef = useRef(player);
