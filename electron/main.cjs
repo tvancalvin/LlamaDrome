@@ -462,6 +462,13 @@ function isValidAuth(value) {
   );
 }
 
+/* A login saved before sessionId existed uses the old URL|username key. */
+function sessionIdFor(auth) {
+  return typeof auth.sessionId === 'string' && auth.sessionId
+    ? auth.sessionId
+    : `${auth.url}|${auth.username}`;
+}
+
 function saveAuthToDisk(auth) {
   const raw = JSON.stringify(auth);
   const file = { version: 1 };
@@ -502,11 +509,13 @@ function loadAuthFromDisk() {
     const auth = JSON.parse(raw);
     if (!isValidAuth(auth)) return null;
     savedOnDisk = true;
-    const sessionId =
-      typeof auth.sessionId === 'string' && auth.sessionId
-        ? auth.sessionId
-        : `${auth.url}|${auth.username}`;
-    return { url: auth.url, username: auth.username, salt: auth.salt, token: auth.token, sessionId };
+    return {
+      url: auth.url,
+      username: auth.username,
+      salt: auth.salt,
+      token: auth.token,
+      sessionId: sessionIdFor(auth),
+    };
   } catch (error) {
     console.error('Could not load saved login:', error && error.message);
     return null;
@@ -524,8 +533,7 @@ function clearSavedAuth() {
 
 function publicAuth(auth) {
   if (!auth) return null;
-  const sessionId = auth.sessionId || `${auth.url}|${auth.username}`;
-  return { url: auth.url, username: auth.username, remember: savedOnDisk, sessionId };
+  return { url: auth.url, username: auth.username, remember: savedOnDisk, sessionId: sessionIdFor(auth) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -974,8 +982,7 @@ function registerIpc() {
     if (result.ok && result.finalBase && result.finalBase !== currentAuth.url) {
       /* Keep the redirected base URL so later requests skip the redirect. */
       /* Keep the old sessionId so the renderer does not treat this as a new login. */
-      const sessionId = currentAuth.sessionId || `${currentAuth.url}|${currentAuth.username}`;
-      currentAuth = { ...currentAuth, url: result.finalBase, sessionId };
+      currentAuth = { ...currentAuth, url: result.finalBase, sessionId: sessionIdFor(currentAuth) };
       if (savedOnDisk) saveAuthToDisk(currentAuth);
       broadcastAuth();
     }
