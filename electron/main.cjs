@@ -264,6 +264,13 @@ async function subsonicRequest(auth, endpoint, params = {}, options = {}) {
   }
 
   const redirectBase = baseUrlFromUiAddress(response.url);
+  /* The base address after any redirect, so later requests skip the redirect. */
+  let finalBase;
+  try {
+    finalBase = normalizeServerUrl(response.url);
+  } catch {
+    finalBase = undefined;
+  }
 
   if (!response.ok) {
     let message;
@@ -318,9 +325,10 @@ async function subsonicRequest(auth, endpoint, params = {}, options = {}) {
         code,
         message,
       },
+      finalBase,
     };
   }
-  return { ok: true, data: body };
+  return { ok: true, data: body, finalBase };
 }
 
 /* Pick the most useful failure to show when no Navidrome server was found. */
@@ -391,7 +399,8 @@ async function resolveServerConnection(rawUrl, username, salt, token, timeoutMs 
       const probeTimeout = Math.max(800, Math.min(5000, deadline - Date.now()));
       const result = await subsonicRequest({ url: candidate, ...probeAuth }, 'ping', {}, { timeoutMs: probeTimeout });
       if (isNavidromeAnswer(result)) {
-        foundUrl = candidate;
+        /* Save the address after any redirect, so POST saves reach the server directly. */
+        foundUrl = result.finalBase || candidate;
         break;
       }
       if (result.error && result.error.kind === 'network') {
@@ -926,6 +935,13 @@ function registerIpc() {
     }
     const result = await subsonicRequest(currentAuth, endpoint, sanitizeParams(rawParams));
     if (endpoint === 'ping' && result.ok) currentServerInfo = serverInfoFromPing(result.data);
+    if (result.ok && result.finalBase && result.finalBase !== currentAuth.url) {
+      /* Keep the redirected base URL so later requests skip the redirect. */
+      currentAuth = { ...currentAuth, url: result.finalBase };
+      if (savedOnDisk) saveAuthToDisk(currentAuth);
+      broadcastAuth();
+    }
+    delete result.finalBase;
     return result;
   });
 }
