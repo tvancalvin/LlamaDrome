@@ -1143,6 +1143,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       ensureGraph();
       autoDjAttemptRef.current = '';
       if (indexRef.current >= 0) playedRef.current.add(indexRef.current);
+      /* A restored track or one loaded while paused still needs its play and now-playing update. */
+      const current = queueRef.current[indexRef.current];
+      if (current && !current.radioStationId) {
+        rememberPlayedSong(current);
+        source.scrobble(current, false);
+      }
       if (audio.ended) {
         try {
           audio.currentTime = 0;
@@ -1169,7 +1175,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       audio.pause();
     }
     return true;
-  }, [ensureGraph, getActiveAudio, playIndex, settleTransition]);
+  }, [ensureGraph, getActiveAudio, playIndex, settleTransition, source]);
 
   const pausePlayback = useCallback(() => {
     settleTransition();
