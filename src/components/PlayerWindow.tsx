@@ -68,7 +68,13 @@ function IconEject() {
   );
 }
 
-function Marquee({ text }: { text: string }) {
+interface MarqueeProps {
+  text: string;
+  onActivate?: () => void;
+  activateLabel?: string;
+}
+
+function Marquee({ text, onActivate, activateLabel }: MarqueeProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const [overflow, setOverflow] = useState(false);
@@ -96,7 +102,28 @@ function Marquee({ text }: { text: string }) {
   }, [text]);
 
   return (
-    <div ref={wrapRef} className="lcd-marquee" aria-live="polite" aria-atomic="true">
+    <div
+      ref={wrapRef}
+      className={cn('lcd-marquee', onActivate && 'is-link')}
+      aria-live="polite"
+      aria-atomic="true"
+      role={onActivate ? 'button' : undefined}
+      tabIndex={onActivate ? 0 : undefined}
+      title={onActivate ? activateLabel : undefined}
+      onClick={onActivate}
+      onKeyDown={
+        onActivate
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                event.stopPropagation();
+                onActivate();
+                event.currentTarget.blur();
+              }
+            }
+          : undefined
+      }
+    >
       <div className={cn('lcd-marquee-inner', overflow && 'is-scrolling')}>
         <span ref={textRef} className="lcd-marquee-text">
           {text}
@@ -181,6 +208,11 @@ export function PlayerWindow({
         ? 'PRESS PLAY TO START THE PLAYLIST'
         : 'LLAMADROME READY - PICK A TRACK FROM THE LIBRARY';
 
+  const albumId = currentSong?.albumId;
+  const openAlbum = () => {
+    if (albumId) window.winamp?.openAlbumInLibrary(albumId);
+  };
+
   const bitrateText = currentSong?.bitRate ? `${Math.round(currentSong.bitRate)}` : '---';
   const codecText = currentSong?.suffix ? currentSong.suffix.toUpperCase() : 'AUDIO';
   const indicatorPlaying = statusTone === 'playing';
@@ -251,7 +283,13 @@ export function PlayerWindow({
               <span className="lcd-trackno" title="Track number in playlist">
                 {trackNumber}
               </span>
-              <Marquee text={titleText} />
+              <Marquee
+                text={titleText}
+                onActivate={albumId ? openAlbum : undefined}
+                activateLabel={
+                  albumId ? `Open “${currentSong.album || currentSong.title}” in the Library` : undefined
+                }
+              />
             </div>
 
             <div className="lcd-format-row">
