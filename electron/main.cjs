@@ -209,15 +209,37 @@ function friendlyApiError(code, message) {
   }
 }
 
+/* Long playlist requests go as a form POST so proxies do not reject the URL. */
+const MAX_GET_URL_LENGTH = 2000;
+
+function subsonicFormBody(params = {}) {
+  const body = new URLSearchParams();
+  for (const [key, rawValue] of Object.entries(params || {})) {
+    if (rawValue === undefined || rawValue === null) continue;
+    if (Array.isArray(rawValue)) {
+      for (const item of rawValue) body.append(key, String(item));
+    } else {
+      body.append(key, String(rawValue));
+    }
+  }
+  return body.toString();
+}
+
 async function subsonicRequest(auth, endpoint, params = {}, options = {}) {
   const timeoutMs = options.timeoutMs ?? 20000;
   const url = buildSubsonicUrl(auth, endpoint, params, true);
+  const usePost = url.length > MAX_GET_URL_LENGTH;
+  const requestUrl = usePost ? buildSubsonicUrl(auth, endpoint, {}, true) : url;
+  const headers = { Accept: 'application/json' };
+  const init = { headers, signal: AbortSignal.timeout(timeoutMs) };
+  if (usePost) {
+    init.method = 'POST';
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    init.body = subsonicFormBody(params);
+  }
   let response;
   try {
-    response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    response = await fetch(requestUrl, init);
   } catch (error) {
     const name = error && error.name;
     if (name === 'TimeoutError' || name === 'AbortError') {
