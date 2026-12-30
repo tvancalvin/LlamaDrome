@@ -234,7 +234,7 @@ interface AudioGraph {
   ctx: AudioContext;
   sources: [MediaElementAudioSourceNode, MediaElementAudioSourceNode];
   deckGains: [GainNode, GainNode];
-  replayGain: GainNode;
+  replayGains: [GainNode, GainNode];
   preamp: GainNode;
   filters: BiquadFilterNode[];
   volume: GainNode;
@@ -292,6 +292,8 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   const lastQueueSaveRef = useRef(0);
 
   const activeDeckRef = useRef<DeckIndex>(0);
+  /* The song last loaded on each deck, so crossfades keep separate ReplayGain values. */
+  const deckSongsRef = useRef<[Song | null, Song | null]>([null, null]);
   const fadeTimerRef = useRef<number | null>(null);
   const transitionRef = useRef<ActiveTransition | null>(null);
   const pendingPreloadRef = useRef<PendingPreload | null>(null);
@@ -344,9 +346,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       });
       graph.volume.gain.setTargetAtTime(s.muted ? 0 : s.volume, now, 0.02);
       graph.panner.pan.setTargetAtTime(s.balance, now, 0.02);
-      const song = indexRef.current >= 0 ? queueRef.current[indexRef.current] : null;
-      graph.replayGain.gain.setTargetAtTime(replayGainLinear(song, s.replayGainMode), now, 0.02);
       for (const deck of [0, 1] as DeckIndex[]) {
+        graph.replayGains[deck].gain.setTargetAtTime(
+          replayGainLinear(deckSongsRef.current[deck], s.replayGainMode),
+          now,
+          0.02,
+        );
         const audio = getDeck(deck);
         if (!audio) continue;
         audio.volume = 1;
@@ -381,7 +386,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       const ctx = new Ctor();
       const mediaSource = ctx.createMediaElementSource(audio);
       const mediaSourceB = ctx.createMediaElementSource(second);
-      const replayGain = ctx.createGain();
+      const replayGains = [ctx.createGain(), ctx.createGain()] as [GainNode, GainNode];
       const preamp = ctx.createGain();
       const filters = EQ_FREQUENCIES.map((frequency, i) => {
         const filter = ctx.createBiquadFilter();
@@ -411,9 +416,10 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       deckGains[1].gain.value = activeDeckRef.current === 1 ? 1 : 0;
       mediaSource.connect(deckGains[0]);
       mediaSourceB.connect(deckGains[1]);
-      deckGains[0].connect(replayGain);
-      deckGains[1].connect(replayGain);
-      replayGain.connect(preamp);
+      deckGains[0].connect(replayGains[0]);
+      deckGains[1].connect(replayGains[1]);
+      replayGains[0].connect(preamp);
+      replayGains[1].connect(preamp);
 
       let cursor: AudioNode = preamp;
       for (const filter of filters) {
@@ -436,7 +442,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         ctx,
         sources: [mediaSource, mediaSourceB],
         deckGains,
-        replayGain,
+        replayGains,
         preamp,
         filters,
         volume,
@@ -552,6 +558,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
     }
     activeDeckRef.current = 0;
+    deckSongsRef.current = [null, null];
     setDeckGain(0, 1);
     setDeckGain(1, 0);
     queueRef.current = [];
@@ -603,6 +610,9 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     queueVersionRef.current += 1;
     indexRef.current = saved.index;
     setIndexState(saved.index);
+    const savedSong =
+      saved.index >= 0 && saved.index < saved.queue.length ? saved.queue[saved.index] : null;
+    deckSongsRef.current = [savedSong, null];
     applyGraph();
     currentTimeRef.current = saved.currentTime;
     setCurrentTime(saved.currentTime);
@@ -610,8 +620,6 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setBuffering(false);
     setError(null);
     scrobbledRef.current = false;
-    const savedSong =
-      saved.index >= 0 && saved.index < saved.queue.length ? saved.queue[saved.index] : null;
     /* Mark the restored track so shuffle does not pick it again and Previous keeps its place. */
     playedRef.current = new Set(savedSong ? [saved.index] : []);
     historyRef.current = [];
@@ -716,9 +724,11 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       setDeckGain(standbyDeck, 0);
       standby.src = sourceRef.current.getStreamUrl(song);
       standby.load();
+      deckSongsRef.current[standbyDeck] = song;
+      applyGraph();
       pendingPreloadRef.current = { forIndex, version, nextIndex, deck: standbyDeck };
     },
-    [cancelPreload, getDeck, setDeckGain],
+    [applyGraph, cancelPreload, getDeck, setDeckGain],
   );
 
   const playIndexRef = useRef<(nextIndex: number) => void>(() => undefined);
@@ -748,7 +758,6 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       activeDeckRef.current = toDeck;
       indexRef.current = nextIndex;
       setIndexState(nextIndex);
-      applyGraph();
       setError(null);
       setBuffering(true);
       currentTimeRef.current = 0;
@@ -812,7 +821,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       }
       return true;
     },
-    [applyGraph, cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
+    [cancelPreload, clearFadeTimer, getDeck, persistQueue, setDeckGain, settleTransition, updateMediaSession],
   );
 
   const finishAutoDjLookup = useCallback(
@@ -924,6 +933,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       autoDjAttemptRef.current = '';
       queueVersionRef.current += 1;
       activeDeckRef.current = 0;
+      deckSongsRef.current = [song, null];
       for (const deckAudio of [audio, second]) {
         if (!deckAudio) continue;
         deckAudio.pause();
