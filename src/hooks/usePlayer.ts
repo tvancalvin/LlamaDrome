@@ -581,10 +581,13 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     setBuffering(false);
     setError(null);
     scrobbledRef.current = false;
-    playedRef.current = new Set();
+    const savedSong =
+      saved.index >= 0 && saved.index < saved.queue.length ? saved.queue[saved.index] : null;
+    /* Mark the restored track so shuffle does not pick it again and Previous keeps its place. */
+    playedRef.current = new Set(savedSong ? [saved.index] : []);
     historyRef.current = [];
     pendingSeekRef.current = null;
-    const song = saved.index >= 0 ? saved.queue[saved.index] : null;
+    const song = savedSong;
     setDuration(song && song.duration > 0 ? song.duration : 0);
     if (!song) return;
     if (!song.radioStationId && saved.currentTime > 0) pendingSeekRef.current = saved.currentTime;
@@ -874,7 +877,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
   }, [chooseNextIndex, fetchAutoDjSongs, finishAutoDjLookup, getActiveAudio, getDeck, persistQueue, prepareStandby, startPreparedTransition]);
 
   const playIndex = useCallback(
-    (nextIndex: number) => {
+    (nextIndex: number, autoPlay = true) => {
       const q = queueRef.current;
       const song = q[nextIndex];
       const audio = audioRef.current;
@@ -899,7 +902,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       indexRef.current = nextIndex;
       setIndexState(nextIndex);
       setError(null);
-      setBuffering(true);
+      setBuffering(autoPlay);
       currentTimeRef.current = 0;
       pendingSeekRef.current = null;
       setCurrentTime(0);
@@ -914,6 +917,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
       applyGraph();
       setDeckGain(0, 1);
       setDeckGain(1, 0);
+
+      if (!autoPlay) {
+        /* Load the track without starting it, for example after a pause while the queue is edited. */
+        updateMediaSession(song);
+        return;
+      }
 
       try {
         const playPromise = audio.play();
@@ -944,7 +953,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     },
     [applyGraph, clearFadeTimer, ensureGraph, persistQueue, setDeckGain, source, updateMediaSession],
   );
-  playIndexRef.current = playIndex;
+  playIndexRef.current = (nextIndex: number) => playIndex(nextIndex);
 
   const playSongs = useCallback(
     (songs: Song[], startIndex = 0) => {
@@ -1067,12 +1076,32 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         }
       }
 
+      /* Map old positions to their new positions, the same way randomizeQueue does. */
+      const remap = new Map<number, number>();
+      let newPosition = 0;
+      for (let i = 0; i < q.length; i += 1) {
+        if (!removeSet.has(i)) {
+          remap.set(i, newPosition);
+          newPosition += 1;
+        }
+      }
+      const remapIndex = (oldIndex: number): number | undefined => remap.get(oldIndex);
+
+      const activeAudio = getActiveAudio();
+      const wasPlaying = Boolean(activeAudio && !activeAudio.paused && !activeAudio.ended);
+
       queueRef.current = nextQueue;
       setQueueState(nextQueue);
       queueVersionRef.current += 1;
       autoDjAttemptRef.current = '';
-      playedRef.current.clear();
-      historyRef.current = [];
+      playedRef.current = new Set(
+        [...playedRef.current]
+          .map(remapIndex)
+          .filter((value): value is number => value !== undefined),
+      );
+      historyRef.current = historyRef.current
+        .map(remapIndex)
+        .filter((value): value is number => value !== undefined);
       if (cur < 0) {
         persistQueue();
         return;
@@ -1085,12 +1114,12 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
         }
         persistQueue();
       } else if (nextIndex >= 0 && nextIndex < nextQueue.length) {
-        playIndex(nextIndex);
+        playIndex(nextIndex, wasPlaying);
       } else {
         persistQueue();
       }
     },
-    [clearQueue, persistQueue, playIndex],
+    [clearQueue, getActiveAudio, persistQueue, playIndex],
   );
 
   const togglePlay = useCallback((): boolean => {
@@ -1109,6 +1138,7 @@ export function usePlayer(source: MusicSource, sessionKey: string) {
     if (audio.paused) {
       ensureGraph();
       autoDjAttemptRef.current = '';
+      if (indexRef.current >= 0) playedRef.current.add(indexRef.current);
       if (audio.ended) {
         try {
           audio.currentTime = 0;
