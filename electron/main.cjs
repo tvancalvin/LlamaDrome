@@ -430,7 +430,7 @@ async function resolveServerConnection(rawUrl, username, salt, token, timeoutMs 
     };
   }
 
-  const auth = { url: foundUrl, username, salt, token };
+  const auth = { url: foundUrl, username, salt, token, sessionId: `${foundUrl}|${username}` };
   const result = await subsonicRequest(auth, 'ping', {}, { timeoutMs });
   return { ok: result.ok, auth, result };
 }
@@ -502,7 +502,11 @@ function loadAuthFromDisk() {
     const auth = JSON.parse(raw);
     if (!isValidAuth(auth)) return null;
     savedOnDisk = true;
-    return { url: auth.url, username: auth.username, salt: auth.salt, token: auth.token };
+    const sessionId =
+      typeof auth.sessionId === 'string' && auth.sessionId
+        ? auth.sessionId
+        : `${auth.url}|${auth.username}`;
+    return { url: auth.url, username: auth.username, salt: auth.salt, token: auth.token, sessionId };
   } catch (error) {
     console.error('Could not load saved login:', error && error.message);
     return null;
@@ -520,7 +524,8 @@ function clearSavedAuth() {
 
 function publicAuth(auth) {
   if (!auth) return null;
-  return { url: auth.url, username: auth.username, remember: savedOnDisk };
+  const sessionId = auth.sessionId || `${auth.url}|${auth.username}`;
+  return { url: auth.url, username: auth.username, remember: savedOnDisk, sessionId };
 }
 
 /* ------------------------------------------------------------------ */
@@ -968,7 +973,9 @@ function registerIpc() {
     if (endpoint === 'ping' && result.ok) currentServerInfo = serverInfoFromPing(result.data);
     if (result.ok && result.finalBase && result.finalBase !== currentAuth.url) {
       /* Keep the redirected base URL so later requests skip the redirect. */
-      currentAuth = { ...currentAuth, url: result.finalBase };
+      /* Keep the old sessionId so the renderer does not treat this as a new login. */
+      const sessionId = currentAuth.sessionId || `${currentAuth.url}|${currentAuth.username}`;
+      currentAuth = { ...currentAuth, url: result.finalBase, sessionId };
       if (savedOnDisk) saveAuthToDisk(currentAuth);
       broadcastAuth();
     }

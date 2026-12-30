@@ -31,7 +31,7 @@ export function LibraryApp({ bridge }: { bridge: ElectronBridge }) {
 
   useForwardedShortcuts(bridge, player, Boolean(auth) && !settingsOpen);
 
-  const sessionKey = auth ? `${auth.url}|${auth.username}` : '';
+  const sessionKey = auth ? auth.sessionId || `${auth.url}|${auth.username}` : '';
 
   const handleConnected = useCallback(
     ({ auth: nextAuth, info }: { auth: PublicAuth; info: ServerInfo }) => {

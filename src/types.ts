@@ -171,6 +171,8 @@ export interface PublicAuth {
   url: string;
   username: string;
   remember: boolean;
+  /* Stays the same when a server redirect changes the URL. */
+  sessionId: string;
 }
 
 export interface ServerInfo {

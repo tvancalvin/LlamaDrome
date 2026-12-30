@@ -19,7 +19,7 @@ export function PlayerApp({ bridge }: { bridge: ElectronBridge }) {
   const { toast, showToast } = useToast();
   const fallbackBusyRef = useRef(false);
 
-  const sessionKey = auth ? `${auth.url}|${auth.username}` : '';
+  const sessionKey = auth ? auth.sessionId || `${auth.url}|${auth.username}` : '';
   const player = usePlayer(client, sessionKey);
   usePlayerHost(player, bridge, Boolean(auth));
   useVisualizerFeed(player, bridge, Boolean(auth) && player.visualizerOpen);
