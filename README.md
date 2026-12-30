@@ -9,8 +9,8 @@ LlamaDrome is a classic WinAmp-style desktop music player for [Navidrome](https:
 | ![Player window](docs/screenshots/player.png) | ![Playlist window](docs/screenshots/playlist.png) |
 | **Visualizer** | **Library** |
 | ![Visualizer window with Plasma Flow](docs/screenshots/visualizer.png) | ![Library window](docs/screenshots/library.png) |
-| **Internet Radio** | |
-| ![Internet Radio in the Library window](docs/screenshots/radio.png) | |
+| **Trancer** | **Internet Radio** |
+| ![Visualizer window in Trancer mode](docs/screenshots/trancer.png) | ![Internet Radio in the Library window](docs/screenshots/radio.png) |
 
 These screenshots use a demo library and a local demo server. They show the Player with the Equalizer hidden.
 
